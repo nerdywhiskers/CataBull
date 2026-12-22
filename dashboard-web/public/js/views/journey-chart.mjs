@@ -37,7 +37,7 @@ export function diagram(j, narrow = false) {
     ...edges,
     'classDef ink fill:#102342,color:#fff,stroke:#102342',
     'classDef blue fill:#294BDE,color:#fff,stroke:#294BDE',
-    'classDef win fill:#D1F65A,color:#102342,stroke:#75972A',
+    'classDef win fill:#DED3FF,color:#33215D,stroke:#9471E2',
     'classDef loss fill:#FFE7E1,color:#882819,stroke:#C96856',
     'classDef quiet fill:#F8F5ED,color:#102342,stroke:#9C9C99',
   ].join('\n');

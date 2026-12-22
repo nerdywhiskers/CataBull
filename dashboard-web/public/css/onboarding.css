@@ -498,7 +498,7 @@
 
 /* Done screen */
 .onboarding-done { text-align: center; }
-/* Ink & Volt onboarding: paper cards, editorial step titles, cobalt progress. */
+/* Ink & Iris onboarding: paper cards, editorial step titles, cobalt progress. */
 .onboarding-define, .cv-dropzone, .summary-card, .onboarding-tip,
 .onboarding-status, .industry-pill, .site-pill {
   box-shadow: 0 2px 10px rgba(16, 35, 66, 0.06);

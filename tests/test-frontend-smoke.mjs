@@ -111,7 +111,7 @@ try {
     bad(`neither container rendered: ${JSON.stringify(visibility)}`);
   }
 
-  // Verify the Ink & Volt design tokens in both modes without changing the
+  // Verify the Ink & Iris design tokens in both modes without changing the
   // app's persisted theme preference. Font binaries are supplied separately.
   const design = await page.evaluate(() => {
     const root = document.documentElement;
@@ -120,10 +120,12 @@ try {
     root.dataset.theme = 'light';
     const lightMode = { base: read('--base'), text: read('--text'), primary: read('--primary'), display: read('--font-display') };
     root.dataset.theme = 'dark';
-    const darkMode = { base: read('--base'), text: read('--text'), primary: read('--primary') };
+    const darkMode = { base: read('--base'), text: read('--text'), primary: read('--primary'), accent: read('--primary-soft') };
     root.removeAttribute('data-theme');
     return { initial: light, light: lightMode, dark: darkMode };
   });
+  if (design.dark.accent === '#C8B6FF') ok('lavender accent on navy');
+  else bad('expected lavender accent');
   if (design.light.base === '#F8F5ED' && design.light.primary === '#294BDE' && design.light.display.includes('Fraunces')) {
     ok('light theme uses ivory, cobalt, and Fraunces tokens');
   } else {

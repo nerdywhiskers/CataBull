@@ -1245,7 +1245,7 @@ input[type="range"]:active::-webkit-slider-thumb,
 input[type="range"]:focus::-webkit-slider-thumb { transform: scale(1.15); cursor: grabbing; }
 input[type="range"]:focus { outline: none; }
 
-/* Ink & Volt: consistent solid surfaces and cobalt interactions across legacy
+/* Ink & Iris: consistent solid surfaces and cobalt interactions across legacy
    components and the Figma pipeline layer. Layout dimensions remain unchanged. */
 .card, .glass-card, .insight-card, .pipeline-toolbar, .pipeline-table-shell,
 .discover-toolbar, .company-card, .settings-section, .modal, .toast {

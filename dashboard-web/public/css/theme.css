@@ -1,4 +1,4 @@
-/* Ink & Volt — editorial ivory, deep navy, and electric cobalt */
+/* Ink & Iris — editorial ivory, deep navy, and electric cobalt */
 @font-face {
   font-family: 'Fraunces';
   src: url('/fonts/fraunces.woff2') format('woff2');
@@ -94,7 +94,7 @@
   --glass-input:    rgba(8, 20, 37, 0.55);
 }
 
-/* Ink & Volt palette tokens. Dark mode keeps the navy sidebar; light mode
+/* Ink & Iris palette tokens. Dark mode keeps the navy sidebar; light mode
    uses the requested warm ivory canvas with accessible ink/cobalt text. */
 :root, [data-theme="dark"], .nav, .terminal-drawer {
   --crust: #0B1930;
@@ -111,15 +111,15 @@
   --subtext: #D4DCE8;
   --subtext0: #A9B8CC;
   --primary: #294BDE;
-  --primary-soft: #D1F65A;
+  --primary-soft: #C8B6FF;
   --primary-bright: #FFFFFF;
   --primary-deep: #102342;
   --indigo: #294BDE;
   --indigo-soft: #AFC0FF;
   --indigo-bright: #FFFFFF;
   --blue: #294BDE;
-  --mauve: #D1F65A;
-  --green: #D1F65A;
+  --mauve: #C8B6FF;
+  --green: #C8B6FF;
   --yellow: #F4C95D;
   --sky: #85C9F3;
   --peach: #F2A36B;
@@ -170,8 +170,8 @@
   --indigo-soft: #294BDE;
   --indigo-bright: #FFFFFF;
   --blue: #294BDE;
-  --mauve: #58720B;
-  --green: #527008;
+  --mauve: #6846B8;
+  --green: #573D9D;
   --yellow: #775A00;
   --sky: #12608A;
   --peach: #9A4D10;
@@ -197,7 +197,7 @@ body, button, input, select, textarea { font-family: var(--font-body); }
   .score-modal-weight, .pagination-status, .data-table .col-num,
   .company-metrics, .bar-value) { font-variant-numeric: tabular-nums; }
 
-/* Ink & Volt material treatment: fine rules, crisp paper cards, restrained lift. */
+/* Ink & Iris material treatment: fine rules, crisp paper cards, restrained lift. */
 .card, .stat-card, .settings-section, .company-card, .discover-toolbar,
 .pipeline-table-shell, .modal, .summary-card, .cv-dropzone {
   box-shadow: var(--shadow-card);
@@ -261,7 +261,7 @@ body::before {
     radial-gradient(50vw 40vh at 88% -4%, rgba(82, 84, 223, 0.06), transparent 65%);
 }
 
-/* Ink & Volt page atmosphere: quiet paper in light mode, tonal navy in dark. */
+/* Ink & Iris page atmosphere: quiet paper in light mode, tonal navy in dark. */
 body::before {
   background: radial-gradient(70vw 48vh at 8% -12%, rgba(41, 75, 222, 0.11), transparent 68%);
 }
