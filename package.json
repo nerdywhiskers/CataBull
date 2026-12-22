@@ -76,6 +76,11 @@
   ],
   "author": "CataBull contributors",
   "license": "MIT",
+  "overrides": {
+    "@fastify/static": {
+      "glob": "^14.0.6"
+    }
+  },
   "dependencies": {
     "@fastify/multipart": "^10.0.0",
     "@fastify/static": "^10.1.2",
@@ -86,6 +91,6 @@
     "mammoth": "^1.12.0",
     "node-pty": "^1.1.0",
     "pdf-parse": "^2.4.5",
-    "playwright": "^1.58.1"
+    "playwright": "^1.64.1"
   }
 }
