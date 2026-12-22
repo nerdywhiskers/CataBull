@@ -191,8 +191,8 @@ function renderMessages() {
         <span class="chat-empty-icon" aria-hidden="true">
           <svg width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12h26a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H17l-7 7v-7H9a3 3 0 0 1-3-3V15a3 3 0 0 1 3-3z"/><circle cx="17" cy="22" r="1.6" fill="currentColor" stroke="none"/><circle cx="22" cy="22" r="1.6" fill="currentColor" stroke="none"/><circle cx="27" cy="22" r="1.6" fill="currentColor" stroke="none"/></svg>
         </span>
-        <h3>Chat View</h3>
-        <p>Send a prompt here or launch a mode from the dashboard. Raw terminal stays one click away.</p>
+        <h3>How can I help?</h3>
+        <p>Choose a skill to evaluate a role, tailor your CV or prepare for an interview.</p>
       </div>
     `;
   if (shouldFollow) {
@@ -221,7 +221,7 @@ function getCommandSuggestions() {
 }
 
 function suggestionHint(item) {
-  if (!item.needsTarget) return 'Runs immediately.';
+  if (!item.needsTarget) return 'Insert into chat.';
   if (item.targetKind === 'url') return 'Add a job URL after the command.';
   if (item.targetKind === 'company') return 'Add a company name after the command.';
   if (item.targetKind === 'jd-text') return 'Paste the job text or prompt context after the command.';
@@ -249,7 +249,7 @@ function renderSessionMenu(records = []) {
       ${visible.map((record) => `
         <button type="button" class="chat-session-item" data-session-record-id="${escapeAttribute(record.id)}">
           <span class="chat-session-main">${esc(sessionTitle(record))}</span>
-          <span class="chat-session-meta">${esc(record.agent || 'agent')} · ${esc(record.updatedLabel || '')}</span>
+          <span class="chat-session-meta">${esc(record.agent || 'agent')}${record.model ? ' / ' + esc(record.model) : ''} · ${esc(record.updatedLabel || '')}</span>
         </button>
       `).join('')}
     </div>
@@ -301,6 +301,7 @@ function closeSuggestions() {
 
 function renderSuggestions() {
   if (!suggestionsEl) return;
+  root.querySelector('#chat-skills')?.setAttribute('aria-expanded', String(Boolean(visibleSuggestions.length)));
   if (!visibleSuggestions.length) {
     suggestionsEl.hidden = true;
     suggestionsEl.innerHTML = '';
@@ -309,8 +310,8 @@ function renderSuggestions() {
 
   suggestionsEl.hidden = false;
   suggestionsEl.innerHTML = `
-    <div class="chat-command-header">CataBull commands</div>
-    <div class="chat-command-list" role="listbox" aria-label="CataBull commands">
+    <div class="chat-command-header">CataBull skills</div>
+    <div class="chat-command-list" role="listbox" aria-label="CataBull skills">
       ${visibleSuggestions.map((item, index) => `
         <button
           type="button"
@@ -346,7 +347,9 @@ function updateSuggestions() {
 function applySuggestion(index) {
   const item = visibleSuggestions[index];
   if (!item || !inputEl) return false;
-  inputEl.value = item.command + (item.needsTarget ? ' ' : '');
+  const draft = parseCommandQuery(inputEl.value) === null ? inputEl.value : '';
+  inputEl.setCustomValidity('');
+  inputEl.value = item.command + (draft || item.needsTarget ? ' ' + draft : '');
   inputEl.focus();
   inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
   closeSuggestions();
@@ -370,6 +373,12 @@ function bindComposer() {
     event.preventDefault();
     const value = inputEl.value.trim();
     if (!value || !onSubmitPrompt) return;
+    const incomplete = getCommandSuggestions().find(item => item.needsTarget && item.command === value);
+    if (incomplete) {
+      inputEl.setCustomValidity(suggestionHint(incomplete));
+      inputEl.reportValidity();
+      return;
+    }
     inputEl.value = '';
     closeSuggestions();
     await onSubmitPrompt(value);
@@ -406,10 +415,11 @@ function bindComposer() {
     }
   });
 
-  inputEl.addEventListener('input', updateSuggestions);
+  inputEl.addEventListener('input', () => { inputEl.setCustomValidity(''); updateSuggestions(); });
   inputEl.addEventListener('focus', updateSuggestions);
 
-  suggestionsEl.addEventListener('mousedown', (event) => {
+  suggestionsEl.addEventListener('mousedown', event => event.preventDefault());
+  suggestionsEl.addEventListener('click', (event) => {
     const button = event.target.closest('[data-command-index]');
     if (!button) return;
     event.preventDefault();
@@ -431,7 +441,12 @@ export function init(container, { onSubmit, onNewChat, onListSessions, onSelectS
       <div class="chat-messages" id="chat-messages"></div>
       <button type="button" class="chat-jump-latest" id="chat-jump-latest" hidden>Jump to latest ↓</button>
       <form class="chat-composer" id="chat-composer">
-        <textarea id="chat-composer-input" class="form-textarea chat-composer-input" placeholder="Ask CataBull something or type /catabull to show a list of commands" rows="3"></textarea>
+        <div class="chat-pickers">
+          <label>Agent<select id="agent-select" aria-label="Agent"></select></label>
+          <label>Model<select id="chat-model" aria-label="Model" title="CLI suggestions, not verified account access"></select></label>
+        </div>
+        <input id="chat-model-id" aria-label="Custom model ID" placeholder="Model ID or provider/model" maxlength="200" required disabled hidden>
+        <textarea aria-label="Message" id="chat-composer-input" class="form-textarea chat-composer-input" placeholder="Ask CataBull or type / for skills…" rows="3"></textarea>
         <div class="chat-command-suggestions" id="chat-command-suggestions" hidden></div>
         <div class="chat-composer-actions">
           <button type="button" class="btn btn-ghost btn-sm chat-new-btn" id="chat-new-btn" title="Start a new chat">+ New</button>
@@ -441,7 +456,7 @@ export function init(container, { onSubmit, onNewChat, onListSessions, onSelectS
             </button>
             <div class="chat-session-menu" id="chat-session-menu" hidden></div>
           </div>
-          <span class="chat-composer-hint">Enter to send, Shift+Enter for a new line.</span>
+          <button type="button" class="btn btn-ghost btn-sm" id="chat-skills" aria-expanded="false" aria-controls="chat-command-suggestions">✦ Skills</button>
           <button type="submit" class="btn btn-primary btn-sm" id="chat-composer-send">Send</button>
         </div>
       </form>
@@ -459,6 +474,18 @@ export function init(container, { onSubmit, onNewChat, onListSessions, onSelectS
   suggestionsEl = root.querySelector('#chat-command-suggestions');
 
   bindComposer();
+  const skills = root.querySelector('#chat-skills');
+  skills.onclick = () => {
+    if (!suggestionsEl.hidden) { closeSuggestions(); return; }
+    closeSessionMenu();
+    inputEl.focus();
+    visibleSuggestions = getCommandSuggestions();
+    activeSuggestionIndex = 0;
+    renderSuggestions();
+  };
+  document.addEventListener('click', event => {
+    if (!formEl.contains(event.target) || sessionPickerEl?.contains(event.target)) closeSuggestions();
+  });
   if (messagesEl) {
     messagesEl.addEventListener('scroll', () => {
       followingOutput = shouldFollowChatOutput(messagesEl);

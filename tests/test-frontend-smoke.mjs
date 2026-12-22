@@ -146,6 +146,21 @@ try {
   if (hasMarked)  ok('marked loaded'); else bad('marked NOT loaded');
   if (hasPurify)  ok('DOMPurify loaded'); else bad('DOMPurify NOT loaded');
 
+  // Exercise the actual rail with a legacy preference, even on CI without agent CLIs.
+  await page.evaluate(() => {
+    sessionStorage.setItem('catabull-onboarding-bypass', '1');
+    localStorage.setItem('catabull-terminal-view', 'raw');
+  });
+  await page.reload();
+  await page.waitForSelector('#chat-skills', { timeout: 10_000 });
+  if (await page.locator('#terminal, #terminal-view-raw, script[src*=xterm]').count()) bad('raw terminal still mounted');
+  else ok('chat-only rail ignores saved terminal mode');
+  await page.fill('#chat-composer-input', 'Example');
+  await page.click('#chat-skills');
+  await page.click('[data-command-value="/catabull interview-prep"]');
+  if (await page.inputValue('#chat-composer-input') === '/catabull interview-prep Example') ok('Skills inserts command without sending');
+  else bad('Skill insertion lost draft');
+
   if (consoleErrors.length === 0) {
     ok('no console errors');
   } else {

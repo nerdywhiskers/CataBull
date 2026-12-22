@@ -1,3 +1,5 @@
+import { agentModels } from '../lib/chat-catalog.mjs';
+import { validModel } from '../public/js/lib/chat-models.mjs';
 import {
   AGENT_CONTINUATION_SUPPORT,
   SUPPORTED_AGENTS,
@@ -125,6 +127,12 @@ export default async function (app) {
     };
   });
 
+  app.get('/terminal/models', async (req, reply) => {
+    const agent = req.query.agent;
+    if (!SUPPORTED_AGENTS.includes(agent)) return reply.code(400).send({ error: 'Unsupported agent' });
+    return { models: await agentModels(agent) };
+  });
+
   app.post('/terminal/test', async (req, reply) => {
     const name = (req.body?.name || '').toLowerCase();
     if (!name) return reply.code(400).send({ ok: false, error: 'name is required' });
@@ -143,6 +151,8 @@ export default async function (app) {
     reply.raw.setTimeout(timeoutMs + 30_000);
 
     const agentName = (req.body?.agent || '').toLowerCase();
+    const model = req.body?.model ?? '';
+    if (!validModel(model)) return reply.code(400).send({ ok: false, error: 'Invalid model ID' });
     const prompt = String(req.body?.prompt || '').trim();
     const continueSession = Boolean(req.body?.continueSession) && Boolean(AGENT_CONTINUATION_SUPPORT[agentName]);
     const rawSessionId = String(req.body?.sessionId || '').trim();
@@ -169,7 +179,7 @@ export default async function (app) {
       packageRoot,
     });
 
-    return runAgentPrint(agentName, dashboardPrompt, root, { timeoutMs, continueSession, sessionId, allowEdits: true });
+    return runAgentPrint(agentName, dashboardPrompt, root, { timeoutMs, continueSession, sessionId, model, allowEdits: true });
   });
 
   app.get('/terminal/ws', { websocket: true }, async (socket, req) => {
