@@ -15,7 +15,6 @@
   <link rel="stylesheet" href="/css/chatui.css">
   <link rel="stylesheet" href="/css/onboarding.css">
   <link rel="stylesheet" href="/css/journey.css">
-  <link rel="stylesheet" href="/vendor/xterm.min.css">
 </head>
 <body>
   <div class="app" id="app">
@@ -75,7 +74,7 @@
           <div id="view-settings" class="view"></div>
         </main>
 
-        <!-- Right rail: chat / terminal (permanent on >=1180px) -->
+        <!-- Right rail: chat (permanent on >=1180px) -->
         <aside id="terminal-drawer" class="terminal-drawer dock-right" style="display:flex">
           <div id="terminal-resize-handle" class="terminal-resize-handle"></div>
           <div class="terminal-drawer-header">
@@ -85,17 +84,12 @@
               </span>
               <div class="rail-brand-text">
                 <span class="rail-brand-name">CataBull AI</span>
-                <select class="terminal-header-agent" id="agent-select" title="Switch agent"></select>
               </div>
             </div>
-            <div class="terminal-view-toggle" id="terminal-view-toggle">
-              <button class="terminal-view-btn" id="terminal-view-chat" type="button">Chat</button>
-              <button class="terminal-view-btn" id="terminal-view-raw" type="button">Terminal</button>
-            </div>
+            <button type="button" class="btn btn-sm btn-ghost" id="chat-close" aria-label="Close chat">✕</button>
           </div>
           <div class="terminal-content">
             <div id="chat-pane" class="chat-pane"></div>
-            <div id="terminal" class="terminal-body"></div>
           </div>
         </aside>
       </div>
@@ -108,8 +102,6 @@
 
   <script src="/vendor/marked.min.js"></script>
   <script src="/vendor/purify.min.js"></script>
-  <script src="/vendor/xterm.min.js"></script>
-  <script src="/vendor/xterm-addon-fit.min.js"></script>
   <script type="module" src="/js/app.mjs"></script>
 </body>
 </html>

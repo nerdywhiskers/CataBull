@@ -2247,6 +2247,11 @@ details[open] > .discover-group-summary::before { transform: rotate(90deg); }
   background: color-mix(in srgb, var(--surface0) 92%, var(--blue));
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
 }
+/* Keep the update prompt clear of the chat composer. */
+body:has(.terminal-drawer.is-open) .update-notification { left: 20px; right: auto; }
+@media (max-width: 1180px) {
+  body:has(.terminal-drawer.is-open) .update-notification { display: none; }
+}
 .update-notification-copy {
   display: flex;
   flex-direction: column;

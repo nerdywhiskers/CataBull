@@ -319,35 +319,6 @@ select.terminal-header-agent {
 select.terminal-header-agent:hover { background-color: var(--surface2); border-color: var(--border); }
 select.terminal-header-agent option { background: var(--mantle); color: var(--text); }
 
-.terminal-view-toggle {
-  display: inline-flex;
-  align-items: center;
-  background: var(--surface2);
-  border-radius: var(--radius);
-  padding: 4px;
-  gap: 4px;
-}
-.terminal-view-btn {
-  border: none;
-  background: transparent;
-  color: var(--subtext);
-  font-family: var(--font-ui);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  padding: 4px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background var(--transition), color var(--transition);
-  text-transform: uppercase;
-}
-.terminal-view-btn:hover { color: var(--text); }
-.terminal-view-btn.active {
-  background: var(--primary);
-  color: var(--primary-bright);
-  font-weight: 700;
-}
-
 .terminal-content {
   flex: 1;
   min-height: 0;
@@ -356,10 +327,7 @@ select.terminal-header-agent option { background: var(--mantle); color: var(--te
   flex-direction: column;
 }
 
-.chat-pane,
-.terminal-body { flex: 1; min-height: 0; }
-.chat-pane { display: none; height: 100%; min-width: 0; }
-.terminal-body { overflow: hidden; padding: 4px; min-width: 0; }
+.chat-pane { display: flex; flex: 1; min-height: 0; min-width: 0; }
 
 /* Empty state used across views */
 .empty-state {
