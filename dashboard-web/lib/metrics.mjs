@@ -1,4 +1,5 @@
 import { normalizeStatus } from './parsers.mjs';
+import { journeyOf } from '../public/js/lib/journey.mjs';
 import { join } from 'path';
 import { cachedRead } from './file-cache.mjs';
 
@@ -25,22 +26,34 @@ export function computeMetrics(apps) {
 
 /** Compute progress analytics (ported from Go ComputeProgressMetrics). */
 export function computeProgressMetrics(apps) {
+  const journey = { applied: 0, interviewed: 0, offered: 0, rejected: 0, open: 0, other: 0,
+    offeredWithoutInterview: 0, rejectedWithoutInterview: 0, remaining: 0 };
+  let responded = 0;
   const statusCounts = {};
   let totalScore = 0, scored = 0, topScore = 0, totalOffers = 0, activeApps = 0;
 
   for (const app of apps) {
     const norm = normalizeStatus(app.status);
     statusCounts[norm] = (statusCounts[norm] || 0) + 1;
+    if (['applied', 'responded', 'interview', 'offer', 'rejected'].includes(norm)) {
+      const { interviewed, outcome } = journeyOf(app, norm);
+      journey.applied++;
+      if (interviewed || norm === 'responded' || outcome === 'offered' || app.eventTimeline?.some(e => e.event === 'responded')) responded++;
+      if (interviewed) {
+        journey.interviewed++;
+        journey[outcome]++;
+      } else if (outcome === 'offered') journey.offeredWithoutInterview++;
+      else if (outcome === 'rejected') journey.rejectedWithoutInterview++;
+      else journey.remaining++;
+    }
     if (app.score > 0) { totalScore += app.score; scored++; if (app.score > topScore) topScore = app.score; }
     if (norm === 'offer') totalOffers++;
     if (norm !== 'skip' && norm !== 'rejected' && norm !== 'discarded') activeApps++;
   }
 
   const total = apps.length;
-  const applied = (statusCounts.applied || 0) + (statusCounts.responded || 0) + (statusCounts.interview || 0) + (statusCounts.offer || 0) + (statusCounts.rejected || 0);
-  const responded = (statusCounts.responded || 0) + (statusCounts.interview || 0) + (statusCounts.offer || 0);
-  const interview = (statusCounts.interview || 0) + (statusCounts.offer || 0);
-  const offer = statusCounts.offer || 0;
+  const { applied, interviewed: interview } = journey;
+  const offer = journey.offered + journey.offeredWithoutInterview;
   const rejected = statusCounts.rejected || 0;
 
   const safePct = (part, whole) => whole === 0 ? 0 : (part / whole) * 100;
@@ -92,6 +105,7 @@ export function computeProgressMetrics(apps) {
   const weeklyActivity = weeks.map(w => ({ week: w, count: weekCounts[w] }));
 
   return {
+    journey,
     funnelStages,
     scoreBuckets,
     weeklyActivity,

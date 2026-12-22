@@ -148,6 +148,9 @@ assert(
   countApplicationsForTab(tabCountFixtures, 'skip', { skippedCount: 2, expiredCount: 1 }) === 4,
   'skip tab counts only skip applications plus skipped and expired pipeline rows'
 );
+const pastInterview = { statusNormalized: 'rejected', eventTimeline: [{ event: 'interview', date: '2026-01-04' }] };
+assert(countApplicationsForTab([pastInterview, {statusNormalized: 'rejected'}], 'interview') === 1, 'include only confirmed interview history');
+assert(applicationDateValue(pastInterview, 'interview') === '2026-01-04', 'show historical interview date');
 assert(applicationDateColumnLabel('applied') === 'Applied On', 'applied tab relabels the date column to Applied On');
 assert(applicationDateColumnLabel('tailored') === 'Date', 'non-applied tabs keep the generic date label');
 assert(

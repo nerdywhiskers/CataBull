@@ -108,7 +108,7 @@ export const api = {
   reportExportUrl: (filename) => `/api/v1/reports/${encodeURIComponent(filename)}/export.zip`,
 
   // Metrics
-  getMetrics: () => request('/metrics'),
+  getMetrics: (range = {}) => request('/metrics?' + new URLSearchParams(range)),
   getPatternsMetrics: () => request('/metrics/patterns'),
   getFollowupMetrics: () => request('/metrics/followup'),
 

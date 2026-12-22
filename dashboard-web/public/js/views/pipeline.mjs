@@ -15,6 +15,7 @@ import {
   mergePendingContextualState,
 } from '../lib/pending-contextual-scoring.mjs';
 
+import { journeyOf } from '../lib/journey.mjs';
 let apps = [];
 let pending = [];
 let skipped = [];
@@ -25,6 +26,8 @@ let selectedApps = new Set();   // application nums
 let minPendingScore = 0;
 let exactPendingScore = null;
 let currentFilter = 'pending';
+let interviewScope = 'all';
+let interviewOutcome = 'all';
 let sortCol = 'score';
 let sortDir = 'desc';
 let expandedRow = null;
@@ -344,8 +347,25 @@ function activeFilterCount() {
   return n;
 }
 
+function interviewControls() {
+  const rows = apps.map(a => journeyOf(a)).filter(j => j.interviewed);
+  const past = rows.filter(j => j.past).length;
+  return `<div class="interview-controls">
+    ${[['all', 'All', rows.length], ['active', 'Active', rows.length - past], ['past', 'Past', past]].map(([key, label, n]) =>
+      `<button class="btn btn-sm ${key === interviewScope ? 'btn-primary' : ''}" data-history="${key}" aria-pressed="${key === interviewScope}">${label} (${n})</button>`).join('')}
+    ${interviewScope === 'past' ? `<select id="interview-outcome" aria-label="Past outcome">
+      ${[['all','All outcomes'], ['offered','Offers'], ['rejected','Rejected'], ['other','Other']].map(([key,label]) =>
+        `<option value="${key}" ${interviewOutcome === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : ''}
+  </div>`;
+}
+
 function filtered() {
   return apps.filter(a => {
+    if (currentFilter === 'interview') {
+      const j = journeyOf(a);
+      return j.interviewed && matchesSearch(a) && (interviewScope === 'all' ||
+        (interviewScope === 'active' ? !j.past : j.past && (interviewOutcome === 'all' || j.outcome === interviewOutcome)));
+    }
     if (currentFilter === 'all') return true;
     if (currentFilter === 'top') return a.score >= 4.0 && a.statusNormalized !== 'skip';
     if (a.statusNormalized !== currentFilter) return false;
@@ -359,7 +379,7 @@ function sorted(list) {
     let cmp = 0;
     switch (sortCol) {
       case 'score': cmp = a.score - b.score; break;
-      case 'date': cmp = a.date.localeCompare(b.date); break;
+      case 'date': cmp = currentFilter === 'interview' ? journeyOf(a).date.localeCompare(journeyOf(b).date) : a.date.localeCompare(b.date); break;
       case 'company': cmp = a.company.localeCompare(b.company); break;
       case 'status': cmp = statusPri(a.statusNormalized) - statusPri(b.statusNormalized); break;
       default: cmp = a.score - b.score;
@@ -550,6 +570,7 @@ function renderInsightCards() {
 
 export function countApplicationsForTab(applications, key, { pendingCount = 0, skippedCount = 0, expiredCount = 0 } = {}) {
   if (key === 'pending') return pendingCount;
+  if (key === 'interview') return applications.filter(a => journeyOf(a).interviewed).length;
   if (key === 'all') return applications.length;
   if (key === 'top') return applications.filter(a => a.score >= 4.0 && a.statusNormalized !== 'skip').length;
   if (key === 'skip') return applications.filter(a => a.statusNormalized === 'skip').length + skippedCount + expiredCount;
@@ -557,10 +578,12 @@ export function countApplicationsForTab(applications, key, { pendingCount = 0, s
 }
 
 export function applicationDateColumnLabel(filter) {
+  if (filter === 'interview') return 'Last interview';
   return filter === 'applied' ? 'Applied On' : 'Date';
 }
 
 export function applicationDateValue(app = {}, filter) {
+  if (filter === 'interview') return journeyOf(app).date || '—';
   if (filter === 'applied') return app.appliedAt || app.date || '—';
   return app.date || '—';
 }
@@ -1158,13 +1181,14 @@ function renderSkipped() {
 }
 
 function renderTable(items) {
+  if (!items.length && currentFilter === 'interview') return '<div class="empty-state"><h3>No matching interviews</h3><p>Try All or change the outcome or search.</p></div>';
   if (!items.length && currentFilter === 'skip') {
     if (skipped.length || expired.length) return renderSkipped();
     return `<div class="empty-state"><h3>No skipped jobs</h3></div>`;
   }
   if (!items.length) return `<div class="empty-state"><h3>No applications yet</h3><p>Tailor a job to get started.</p></div>`;
 
-  const batchActions = batchActionsForFilter(currentFilter);
+  const batchActions = currentFilter === 'interview' && interviewScope !== 'active' ? [] : batchActionsForFilter(currentFilter);
   const showCheckboxes = batchActions.length > 0;
   const anyAppSelected = selectedApps.size > 0;
   const allAppsSelected = showCheckboxes && items.length > 0 && items.every(a => selectedApps.has(a.num));
@@ -1238,8 +1262,8 @@ function renderTable(items) {
       </td>
     </tr>`;
 
-    if (expandedRow === a.num && a.enrichment) {
-      const e = a.enrichment;
+    if (expandedRow === a.num && (a.enrichment || currentFilter === 'interview')) {
+      const e = a.enrichment || {};
       const colSpan = showCheckboxes ? 8 : 7;
       rows += `<tr class="expanded"><td colspan="${colSpan}"><div class="row-detail">
         <div><dt>Archetype</dt><dd>${esc(e.archetype || '—')}</dd></div>
@@ -1248,6 +1272,7 @@ function renderTable(items) {
         <div><dt>Comp</dt><dd>${esc(e.comp || '—')}</dd></div>
         <div><dt>${esc(dateColumnLabel)}</dt><dd>${esc(applicationDateValue(a, currentFilter))}</dd></div>
         <div><dt>Last event</dt><dd>${esc(a.lastEventType ? `${a.lastEventType} · ${a.lastEventAt || '—'}` : '—')}</dd></div>
+        ${currentFilter === 'interview' ? `<div><dt>Timeline</dt><dd>${(a.eventTimeline || []).map(e => `${esc(e.date)} · ${esc(e.event)}`).join('<br>') || 'No dated events'}</dd></div>` : ''}
         <div><dt>Notes</dt><dd>${esc(a.notes || '—')}</dd></div>
         ${renderScoreBreakdown(a)}
       </div></td></tr>`;
@@ -1518,7 +1543,15 @@ function attachOverflowListeners(container) {
   });
 }
 
-export async function render(container) {
+export async function render(container, param = '') {
+  if (param === 'interviews' || param === 'interviews/past') {
+    currentFilter = 'interview';
+    interviewScope = param.endsWith('/past') ? 'past' : 'all';
+    interviewOutcome = 'all';
+    searchQuery = '';
+    currentPage = 1;
+    selectedApps.clear();
+  }
   ensureLiveRefresh(container);
   container.innerHTML = `
     <div class="pipeline-shell">
@@ -1668,6 +1701,7 @@ function update(container) {
         </div>
       </section>
 
+      ${currentFilter === 'interview' ? interviewControls() : ''}
       ${tableInner}
 
       ${renderInsightCards()}
@@ -1676,6 +1710,19 @@ function update(container) {
     </div>
   `;
 
+
+  function changeHistory(scope, outcome = 'all') {
+    interviewScope = scope;
+    interviewOutcome = outcome;
+    selectedApps.clear();
+    currentPage = 1;
+    update(container);
+  }
+  container.querySelectorAll('[data-history]').forEach(btn => {
+    btn.onclick = () => changeHistory(btn.dataset.history);
+  });
+  const outcome = container.querySelector('#interview-outcome');
+  if (outcome) outcome.onchange = () => changeHistory('past', outcome.value);
 
   // Filter tab clicks
   container.querySelectorAll('.filter-tab').forEach(btn => {

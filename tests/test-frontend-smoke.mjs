@@ -93,7 +93,7 @@ try {
   page.on('pageerror', (err) => pageErrors.push(err.message));
 
   // Initial nav + settle.
-  await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'networkidle', timeout: 20_000 });
+  await page.goto(`http://localhost:${PORT}/`, { waitUntil: 'domcontentloaded', timeout: 20_000 });
   await page.waitForTimeout(PAGE_SETTLE_MS);
 
   // Either the onboarding container or the dashboard container should
@@ -109,6 +109,30 @@ try {
     ok(`a container rendered (onboarding=${visibility.onboarding}, dashboard=${visibility.dashboard})`);
   } else {
     bad(`neither container rendered: ${JSON.stringify(visibility)}`);
+  }
+
+  // Verify the Ink & Volt design tokens in both modes without changing the
+  // app's persisted theme preference. Font binaries are supplied separately.
+  const design = await page.evaluate(() => {
+    const root = document.documentElement;
+    const read = (name) => getComputedStyle(root).getPropertyValue(name).trim();
+    const light = { base: read('--base'), primary: read('--primary'), display: read('--font-display') };
+    root.dataset.theme = 'light';
+    const lightMode = { base: read('--base'), text: read('--text'), primary: read('--primary'), display: read('--font-display') };
+    root.dataset.theme = 'dark';
+    const darkMode = { base: read('--base'), text: read('--text'), primary: read('--primary') };
+    root.removeAttribute('data-theme');
+    return { initial: light, light: lightMode, dark: darkMode };
+  });
+  if (design.light.base === '#F8F5ED' && design.light.primary === '#294BDE' && design.light.display.includes('Fraunces')) {
+    ok('light theme uses ivory, cobalt, and Fraunces tokens');
+  } else {
+    bad(`light theme tokens incorrect: ${JSON.stringify(design.light)}`);
+  }
+  if (design.dark.base === '#102342' && design.dark.primary === '#294BDE') {
+    ok('dark theme retains navy canvas and cobalt actions');
+  } else {
+    bad(`dark theme tokens incorrect: ${JSON.stringify(design.dark)}`);
   }
 
   // Module dependencies must be on `window` for the app to function —

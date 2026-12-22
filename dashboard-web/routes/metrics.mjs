@@ -3,6 +3,26 @@ import { parseApplications } from '../lib/parsers.mjs';
 import { computeMetrics, computeProgressMetrics } from '../lib/metrics.mjs';
 import { spawnWithTimeout } from '../lib/spawn-timeout.mjs';
 
+function validDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value);
+  return Number.isFinite(+date) && date.toISOString().startsWith(value);
+}
+
+export function selectCohort(apps, { from, to }) {
+  if (!from && !to) return { rows: apps, undated: 0 };
+  if ((from && !validDate(from)) || (to && !validDate(to)) || (from && to && from > to)) {
+    throw Object.assign(new Error('Invalid analytics date range'), { statusCode: 400 });
+  }
+  let undated = 0;
+  const rows = apps.filter(app => {
+    const date = app.appliedAt || app.date;
+    if (!validDate(date)) { undated++; return false; }
+    return (!from || date >= from) && (!to || date <= to);
+  });
+  return { rows, undated };
+}
+
 export default async function (app) {
   const root = app.cataBullRoot;
 
@@ -22,9 +42,10 @@ export default async function (app) {
       });
   }
 
-  app.get('/metrics', async () => {
-    const apps = parseApplications(root);
+  app.get('/metrics', async request => {
+    const { rows: apps, undated } = selectCohort(parseApplications(root), request.query);
     return {
+      undated,
       pipeline: computeMetrics(apps),
       progress: computeProgressMetrics(apps),
     };

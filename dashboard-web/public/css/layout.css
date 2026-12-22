@@ -417,6 +417,16 @@ select.terminal-header-agent option { background: var(--mantle); color: var(--te
   }
 }
 
+/* Ink & Volt navigation treatment — preserve existing shell and breakpoints. */
+.nav {
+  background: var(--glass-nav);
+  border-bottom-color: rgba(248, 245, 237, 0.12);
+}
+.nav-tab.active::after { background: var(--primary-soft); box-shadow: none; }
+.nav-brand-accent { background-image: linear-gradient(135deg, #D1F65A, #8FAE2B); }
+.terminal-drawer { background: var(--glass-rail); }
+.rail-brand-icon { background: var(--primary); box-shadow: none; }
+
 @media (max-width: 720px) {
   .nav { padding: 0 16px; gap: 12px; }
   .nav-tabs { gap: 0; }

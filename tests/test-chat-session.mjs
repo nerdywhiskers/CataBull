@@ -311,6 +311,7 @@ globalThis.localStorage = {
 
 const {
   formatSessionRecordForMenu,
+  shouldApplyChatTurn,
   resolveAgentSwitchTarget,
   resolveInitialChatAgent,
   shouldContinueAgentSession,
@@ -428,11 +429,21 @@ assert(
   'formats session menu records with relative age',
 );
 
-console.log('\n11. Chat transcript persistence sanitization');
+console.log('\n11. Chat turn ownership and scroll behavior');
+
+assert(typeof shouldApplyChatTurn === 'function', 'turn ownership helper is available');
+assert(typeof shouldApplyChatTurn === 'function' && shouldApplyChatTurn('turn-a', 'turn-a'), 'current turn may update its chat');
+assert(typeof shouldApplyChatTurn === 'function' && !shouldApplyChatTurn('turn-a', 'turn-b'), 'late turn cannot update a replaced session');
+
+console.log('\n12. Chat transcript persistence sanitization');
 
 const chatUi = await import(
   pathToFileURL(join(ROOT, 'dashboard-web/public/js/views/chatui.mjs')).href
 );
+
+assert(typeof chatUi.shouldFollowChatOutput === 'function', 'chat scroll policy is available');
+assert(typeof chatUi.shouldFollowChatOutput === 'function' && chatUi.shouldFollowChatOutput({ scrollHeight: 1000, scrollTop: 800, clientHeight: 200 }), 'near-bottom chat follows incoming output');
+assert(typeof chatUi.shouldFollowChatOutput === 'function' && !chatUi.shouldFollowChatOutput({ scrollHeight: 1000, scrollTop: 400, clientHeight: 200 }), 'reading older messages does not auto-scroll');
 
 chatUi.restoreMessages([
   { role: 'user', text: 'hello' },

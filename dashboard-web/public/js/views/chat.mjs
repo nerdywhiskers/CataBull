@@ -32,6 +32,8 @@ let rawBacklog = '';
 let currentView = localStorage.getItem('catabull-terminal-view') || 'chat';
 let reconnectTimer = null;
 let suppressTranscriptPersistence = false;
+let activeChatContextId = '';
+const drafts = new Map();
 function shouldAutoOpenDrawer() {
   // On mobile the drawer becomes a full overlay. Reopening it automatically
   // from a desktop preference hides the dashboard behind chat on first load.
@@ -58,6 +60,7 @@ const agentSessions = loadAgentSessions();
 const chatRecords = loadChatRecords();
 let currentChatRecordId = loadCurrentChatRecordId();
 ensureCurrentChatRecord();
+activeChatContextId = currentChatRecordId;
 pruneOrphanedAgentSessions();
 
 function loadAgentSessions() {
@@ -191,9 +194,19 @@ function ensureCurrentChatRecord() {
   return record;
 }
 
+// Keep unsent prompts in memory only, never in localStorage or session titles.
+function switchDraft(nextId) {
+  const input = document.getElementById('chat-composer-input');
+  if (!input) return;
+  if (input.value) drafts.set(currentChatRecordId, input.value);
+  else drafts.delete(currentChatRecordId);
+  input.value = drafts.get(nextId) || '';
+  input.dispatchEvent(new Event('input'));
+}
+
 function trimChatRecords() {
   chatRecords.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  chatRecords.splice(MAX_SESSION_RECORDS);
+  for (const removed of chatRecords.splice(MAX_SESSION_RECORDS)) drafts.delete(removed.id);
 }
 
 function restoreCurrentChatTranscript() {
@@ -224,6 +237,8 @@ export function resolveAgentSwitchTarget({ currentRecord = null, nextAgent = '',
 
 function activateChatRecord(record, { reconnect = true } = {}) {
   if (!record) return;
+  switchDraft(record.id);
+  activeChatContextId = newSessionId();
   currentChatRecordId = record.id;
   saveCurrentChatRecordId();
   if (record.agent && agents.includes(record.agent)) {
@@ -266,7 +281,7 @@ export function formatSessionRecordForMenu(record = {}, now = Date.now()) {
 
 function listSessionRecordsForMenu() {
   return chatRecords
-    .filter(record => Array.isArray(record.messages) && record.messages.length > 0)
+    .filter(record => drafts.has(record.id) || (Array.isArray(record.messages) && record.messages.length > 0))
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     .map(record => formatSessionRecordForMenu(record));
 }
@@ -305,10 +320,12 @@ function ensureSessionId(name) {
   return agentSessions[name];
 }
 
+export function shouldApplyChatTurn(turnId, currentTurnId) {
+  return Boolean(turnId && currentTurnId && turnId === currentTurnId);
+}
+
+// Sticky-session agents create a named session on turn one, then resume it.
 export function shouldContinueAgentSession({ supportsContinuation, hasSession }) {
-  // Sticky-session agents create a named session on turn one, then must resume
-  // that same id on follow-up turns. Resume-last agents only need a boolean
-  // "seen before" marker. In both cases, an existing marker means continue.
   return Boolean(supportsContinuation && hasSession);
 }
 
@@ -434,12 +451,14 @@ function clearSessionOutput({ resetChat = true } = {}) {
 // a brand-new conversation instead of resuming the previous one. Also wipes
 // the visible chat history. Doesn't kill the raw PTY — that's separate.
 function resetChatSession() {
+  activeChatContextId = newSessionId();
   if (currentAgent) {
     delete agentSessions[currentAgent];
     saveAgentSessions();
   }
   const record = createChatRecord({ agent: currentAgent });
   chatRecords.unshift(record);
+  switchDraft(record.id);
   currentChatRecordId = record.id;
   saveCurrentChatRecordId();
   trimChatRecords();
@@ -783,6 +802,7 @@ export async function runPrompt(text, {
   // case covers free-form user typing where they already see what they
   // wrote in the composer.
   await show();
+  const turnContextId = activeChatContextId;
   addUserMessage(displayText || text);
 
   if (!currentAgent) {
@@ -831,6 +851,7 @@ export async function runPrompt(text, {
       if (supportsContinuation && createsSessionFromProvidedId) sessionId = ensureSessionId(currentAgent);
       else if (supportsContinuation && currentAgent === 'opencode' && hadSession) sessionId = agentSessions[currentAgent];
       let result = await attempt(sessionId);
+      if (!shouldApplyChatTurn(turnContextId, activeChatContextId)) return false;
 
       if (!result?.ok && createsSessionFromProvidedId && isSessionConflict(result?.error)) {
         // Session conflict — rotate the uuid and retry once. The user
@@ -841,6 +862,7 @@ export async function runPrompt(text, {
         sessionId = ensureSessionId(currentAgent);
         addSystemMessage('Started a fresh session — the previous one was busy elsewhere.');
         result = await attempt(sessionId);
+        if (!shouldApplyChatTurn(turnContextId, activeChatContextId)) return false;
       }
 
       if (result?.ok) {
@@ -885,6 +907,7 @@ export async function runPrompt(text, {
       addSystemMessage(result?.error || `${currentAgent} request failed.`, 'error');
       return false;
     } catch (error) {
+      if (!shouldApplyChatTurn(turnContextId, activeChatContextId)) return false;
       hideWorkingMessage();
       addSystemMessage(error.message || `${currentAgent} request failed or timed out.`, 'error');
       return false;
@@ -893,10 +916,13 @@ export async function runPrompt(text, {
 
   const wsDeadline = Date.now() + 12000;
   while (Date.now() < wsDeadline) {
+    if (!shouldApplyChatTurn(turnContextId, activeChatContextId)) return false;
     if (ws && ws.readyState === WebSocket.OPEN) break;
     await new Promise(resolve => setTimeout(resolve, 150));
   }
-  if (!ws || ws.readyState !== WebSocket.OPEN) {
+  if (!shouldApplyChatTurn(turnContextId, activeChatContextId)) return false;
+  const terminalSocket = ws;
+  if (!terminalSocket || terminalSocket.readyState !== WebSocket.OPEN) {
     addSystemMessage('Could not connect to the terminal session.', 'error');
     return false;
   }
@@ -908,6 +934,7 @@ export async function runPrompt(text, {
   const deadline = waitStartedAt + readinessTimeoutMs;
   let ready = false;
   while (Date.now() < deadline) {
+    if (!shouldApplyChatTurn(turnContextId, activeChatContextId) || ws !== terminalSocket) return false;
     await new Promise(resolve => setTimeout(resolve, 100));
     if (lastOutputAt > waitStartedAt && (Date.now() - lastOutputAt) > quiescentMs) {
       ready = true;
@@ -915,11 +942,12 @@ export async function runPrompt(text, {
     }
   }
 
+  if (!shouldApplyChatTurn(turnContextId, activeChatContextId) || ws !== terminalSocket) return false;
   if (!ready) {
     logSystem('Agent still initializing, sending prompt anyway', 'error');
   }
 
-  await sendPromptToTerminalSession(ws, currentAgent, text);
+  await sendPromptToTerminalSession(terminalSocket, currentAgent, text);
   return true;
 }
 
@@ -975,6 +1003,9 @@ export async function init() {
     }
   });
 
+  window.matchMedia?.('(max-width: 1180px)').addEventListener?.('change', event => {
+    if (event.matches && drawerVisible && currentView === 'chat') hide({ persist: false });
+  });
   if (shouldAutoOpenDrawer()) {
     setTimeout(() => { show({ persist: false }); }, 0);
   } else {
