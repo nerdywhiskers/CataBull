@@ -3,6 +3,7 @@ import { renderMarkdown } from '../components/markdown.mjs';
 import { listModes } from '../lib/modes.mjs';
 
 const MAX_ECHO_AGE_MS = 30000;
+const SCROLL_BOTTOM_THRESHOLD = 72;
 const COMMAND_PREFIX = '/catabull';
 
 let root = null;
@@ -11,6 +12,7 @@ let onNewChatRequest = null;
 let onListSessionsRequest = null;
 let onSelectSessionRequest = null;
 let messagesEl = null;
+let jumpToLatestEl = null;
 let formEl = null;
 let inputEl = null;
 let sendEl = null;
@@ -27,6 +29,7 @@ let activeSuggestionIndex = -1;
 let commandSuggestions = null;
 let workingMessageId = null;
 let onMessagesChange = null;
+let followingOutput = true;
 
 const MAX_PERSISTED_MESSAGES = 200;
 const PERSISTABLE_ROLES = new Set(['user', 'assistant', 'system', 'permission']);
@@ -174,8 +177,13 @@ function renderMessage(message) {
   `;
 }
 
+export function shouldFollowChatOutput({ scrollHeight = 0, scrollTop = 0, clientHeight = 0, threshold = SCROLL_BOTTOM_THRESHOLD } = {}) {
+  return scrollHeight - scrollTop - clientHeight <= threshold;
+}
+
 function renderMessages() {
   if (!messagesEl) return;
+  const shouldFollow = followingOutput || shouldFollowChatOutput(messagesEl);
   messagesEl.innerHTML = messages.length
     ? messages.map(renderMessage).join('')
     : `
@@ -187,7 +195,13 @@ function renderMessages() {
         <p>Send a prompt here or launch a mode from the dashboard. Raw terminal stays one click away.</p>
       </div>
     `;
-  messagesEl.scrollTop = messagesEl.scrollHeight;
+  if (shouldFollow) {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    followingOutput = true;
+  } else {
+    followingOutput = false;
+  }
+  if (jumpToLatestEl) jumpToLatestEl.hidden = followingOutput || !messages.length;
   emitMessagesChange();
 }
 
@@ -415,6 +429,7 @@ export function init(container, { onSubmit, onNewChat, onListSessions, onSelectS
   root.innerHTML = `
     <div class="chatui-shell">
       <div class="chat-messages" id="chat-messages"></div>
+      <button type="button" class="chat-jump-latest" id="chat-jump-latest" hidden>Jump to latest ↓</button>
       <form class="chat-composer" id="chat-composer">
         <textarea id="chat-composer-input" class="form-textarea chat-composer-input" placeholder="Ask CataBull something or type /catabull to show a list of commands" rows="3"></textarea>
         <div class="chat-command-suggestions" id="chat-command-suggestions" hidden></div>
@@ -434,6 +449,7 @@ export function init(container, { onSubmit, onNewChat, onListSessions, onSelectS
   `;
 
   messagesEl = root.querySelector('#chat-messages');
+  jumpToLatestEl = root.querySelector('#chat-jump-latest');
   formEl = root.querySelector('#chat-composer');
   inputEl = root.querySelector('#chat-composer-input');
   sendEl = root.querySelector('#chat-composer-send');
@@ -443,6 +459,17 @@ export function init(container, { onSubmit, onNewChat, onListSessions, onSelectS
   suggestionsEl = root.querySelector('#chat-command-suggestions');
 
   bindComposer();
+  if (messagesEl) {
+    messagesEl.addEventListener('scroll', () => {
+      followingOutput = shouldFollowChatOutput(messagesEl);
+      if (jumpToLatestEl) jumpToLatestEl.hidden = followingOutput || !messages.length;
+    }, { passive: true });
+  }
+  jumpToLatestEl?.addEventListener('click', () => {
+    followingOutput = true;
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    jumpToLatestEl.hidden = true;
+  });
   if (newChatEl) {
     newChatEl.addEventListener('click', () => {
       closeSessionMenu();

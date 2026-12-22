@@ -1245,7 +1245,26 @@ input[type="range"]:active::-webkit-slider-thumb,
 input[type="range"]:focus::-webkit-slider-thumb { transform: scale(1.15); cursor: grabbing; }
 input[type="range"]:focus { outline: none; }
 
-/* Skeleton in new palette */
+/* Ink & Iris: consistent solid surfaces and cobalt interactions across legacy
+   components and the Figma pipeline layer. Layout dimensions remain unchanged. */
+.card, .glass-card, .insight-card, .pipeline-toolbar, .pipeline-table-shell,
+.discover-toolbar, .company-card, .settings-section, .modal, .toast {
+  background-color: var(--surface0);
+  border-color: var(--border);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+.insight-card { border-left-width: 4px; }
+.btn-primary, .btn-secondary, .pipeline-filter-badge {
+  background-color: var(--primary);
+  border-color: var(--primary);
+  color: #fff;
+}
+.filter-tab.active { background: var(--primary); color: #fff; box-shadow: none; }
+.filter-tab.active::before { background: #fff !important; }
+.search-input > input, .form-input, .form-textarea, .form-select,
+.pipeline-filter-btn { background-color: var(--crust); }
+
 .skeleton {
   background: linear-gradient(90deg, var(--surface1) 25%, var(--surface2) 50%, var(--surface1) 75%);
   background-size: 200% 100%;
