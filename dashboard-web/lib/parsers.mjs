@@ -212,27 +212,24 @@ function enrichFromApplicationEvents(root, apps) {
   const events = parseApplicationEvents(root);
   if (!events.length) return;
 
-  const byRowId = new Map();
+  // Row numbers can repeat after imports. Never attach a transition to two roles.
+  const key = row => JSON.stringify([row.company, row.role].map(s => s.trim().toLowerCase()));
   const byKey = new Map();
-  for (const event of events) {
-    if (Number.isFinite(event.trackerRowId)) {
-      if (!byRowId.has(event.trackerRowId)) byRowId.set(event.trackerRowId, []);
-      byRowId.get(event.trackerRowId).push(event);
-    }
-    const key = `${String(event.company || '').trim().toLowerCase()}||${String(event.role || '').trim().toLowerCase()}`;
-    if (!byKey.has(key)) byKey.set(key, []);
-    byKey.get(key).push(event);
-  }
-
+  const ids = new Set(apps.map(a => a.trackerRowId));
   for (const app of apps) {
-    const key = `${String(app.company || '').trim().toLowerCase()}||${String(app.role || '').trim().toLowerCase()}`;
-    const timeline = (byRowId.get(app.trackerRowId) || byKey.get(key) || [])
-      .slice()
-      .sort((a, b) => {
-        const dateCmp = String(a.date || '').localeCompare(String(b.date || ''));
-        if (dateCmp !== 0) return dateCmp;
-        return events.indexOf(a) - events.indexOf(b);
-      });
+    const k = key(app);
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k).push(app);
+  }
+  for (const event of events) {
+    const candidates = byKey.get(key(event)) || [];
+    const matches = ids.has(event.trackerRowId)
+      ? candidates.filter(a => a.trackerRowId === event.trackerRowId) : candidates;
+    if (matches.length === 1) (matches[0].eventTimeline ??= []).push(event);
+  }
+  for (const app of apps) {
+    // Stable sort preserves same-day file order.
+    const timeline = (app.eventTimeline || []).sort((a, b) => a.date.localeCompare(b.date));
     if (!timeline.length) continue;
 
     app.eventTimeline = timeline;

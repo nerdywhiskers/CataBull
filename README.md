@@ -98,14 +98,14 @@ Onboarding requires a working CLI agent on `PATH`; the wizard asks you to pick o
 | ATS providers | Greenhouse, Ashby, Lever, Workday, BambooHR, and Teamtailor through direct APIs where possible |
 | Health monitoring | Periodic portal health checks with auto-disable after repeated failures |
 | Deep evaluation | A-E rubric for CV match, level strategy, compensation research, cultural fit, and red flags |
-| Integrated terminal | Claude Code, Codex, OpenCode, Hermes, or OpenClaw session docked inside the dashboard |
+| Chat rail | Select an installed agent and model, insert a skill, or resume a saved conversation |
 | Local-first | No telemetry; your CV, applications, reports, and target list stay on disk |
 
 ## Stack
 
 - **Frontend:** vanilla JS + CSS, zero build step
 - **Backend:** Fastify
-- **Terminal:** xterm.js + node-pty over WebSocket
+- **Chat:** HTTP requests to local CLI agents. Choose Agent default, a model suggestion, or a custom ID. Suggestions are not proof of account access. The dashboard no longer starts a terminal.
 - **Scanner:** direct API calls to ATS providers, plus WebSearch fallback
 - **PDF:** Playwright headless Chromium
 - **Data:** Markdown, YAML, TSV, and JSON on disk

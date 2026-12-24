@@ -98,6 +98,24 @@ const { agentPrintArgs } = await import(
   pathToFileURL(join(ROOT, 'dashboard-web/lib/agents.mjs')).href
 );
 
+for (const name of ['claude', 'codex', 'opencode', 'hermes', 'openclaw']) {
+  for (const continueSession of [false, true]) {
+    const { args } = agentPrintArgs(name, ROOT, { model: 'provider/test-1:small', continueSession, prompt: 'hello' });
+    const flag = args.indexOf('--model');
+    assert(flag >= 0 && args[flag + 1] === 'provider/test-1:small', `${name} forwards exact model (resume=${continueSession})`);
+    assert(!agentPrintArgs(name, ROOT, {}).args.includes('--model'), `${name} leaves provider default intact`);
+  }
+  for (const invalid of ['--flag', 'a b', '../path', 'a;whoami', 'x\n', 'a'.repeat(201), ['id']]) {
+    let blocked = false;
+    try { agentPrintArgs(name, ROOT, { model: invalid }); } catch (error) { blocked = error instanceof TypeError; }
+    assert(blocked, `${name} rejects invalid model ID`);
+  }
+}
+const { catalogIds } = await import('../dashboard-web/lib/chat-catalog.mjs');
+assert(catalogIds('codex', JSON.stringify({ models: [
+  { slug: 'visible', visibility: 'list' }, { slug: 'hidden', visibility: 'hide' },
+] })).join() === 'visible', 'only visible bundled models appear');
+assert(catalogIds('opencode', 'p/model\np/model\nnot a model\n--bad/id').join() === 'p/model', 'catalog validates and deduplicates models');
 const codexFresh = agentPrintArgs('codex', ROOT, { continueSession: false });
 assert(
   JSON.stringify(codexFresh.args) === JSON.stringify([
@@ -311,10 +329,10 @@ globalThis.localStorage = {
 
 const {
   formatSessionRecordForMenu,
+  shouldApplyChatTurn,
   resolveAgentSwitchTarget,
   resolveInitialChatAgent,
   shouldContinueAgentSession,
-  terminalPromptDispatchPlan,
   textContainsPermissionPrompt,
 } = await import(
   pathToFileURL(join(ROOT, 'dashboard-web/public/js/views/chat.mjs')).href
@@ -380,20 +398,6 @@ assert(
 console.log('\n9. Approval prompt detection');
 
 assert(
-  JSON.stringify(terminalPromptDispatchPlan('claude', 'hello')) === JSON.stringify([
-    { data: 'hello\r', delayMs: 0 },
-  ]),
-  'non-Codex terminal prompt path sends prompt and Enter together'
-);
-assert(
-  JSON.stringify(terminalPromptDispatchPlan('codex', 'hello')) === JSON.stringify([
-    { data: 'hello', delayMs: 0 },
-    { data: '\r', delayMs: 350 },
-  ]),
-  'Codex terminal prompt path sends Enter as a delayed second frame'
-);
-
-assert(
   textContainsPermissionPrompt('Permission request: run command?'),
   'detects explicit permission request text',
 );
@@ -423,16 +427,27 @@ assert(
     id: 'record-1',
     title: 'Evaluate this role',
     agent: 'claude',
+    model: '',
     updatedLabel: '2m ago',
   }),
   'formats session menu records with relative age',
 );
 
-console.log('\n11. Chat transcript persistence sanitization');
+console.log('\n11. Chat turn ownership and scroll behavior');
+
+assert(typeof shouldApplyChatTurn === 'function', 'turn ownership helper is available');
+assert(typeof shouldApplyChatTurn === 'function' && shouldApplyChatTurn('turn-a', 'turn-a'), 'current turn may update its chat');
+assert(typeof shouldApplyChatTurn === 'function' && !shouldApplyChatTurn('turn-a', 'turn-b'), 'late turn cannot update a replaced session');
+
+console.log('\n12. Chat transcript persistence sanitization');
 
 const chatUi = await import(
   pathToFileURL(join(ROOT, 'dashboard-web/public/js/views/chatui.mjs')).href
 );
+
+assert(typeof chatUi.shouldFollowChatOutput === 'function', 'chat scroll policy is available');
+assert(typeof chatUi.shouldFollowChatOutput === 'function' && chatUi.shouldFollowChatOutput({ scrollHeight: 1000, scrollTop: 800, clientHeight: 200 }), 'near-bottom chat follows incoming output');
+assert(typeof chatUi.shouldFollowChatOutput === 'function' && !chatUi.shouldFollowChatOutput({ scrollHeight: 1000, scrollTop: 400, clientHeight: 200 }), 'reading older messages does not auto-scroll');
 
 chatUi.restoreMessages([
   { role: 'user', text: 'hello' },

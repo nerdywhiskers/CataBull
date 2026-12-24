@@ -282,7 +282,6 @@
 .btn:disabled:hover,
 .btn[disabled]:hover { background: var(--surface1); }
 .btn-primary { background: var(--blue); color: var(--crust); border-color: var(--blue); }
-.btn-primary:hover { opacity: 0.9; }
 .btn-primary:disabled,
 .btn-primary[disabled] {
   background: var(--surface1);
@@ -2246,6 +2245,11 @@ details[open] > .discover-group-summary::before { transform: rotate(90deg); }
   border: 1px solid rgba(137, 180, 250, 0.34);
   background: color-mix(in srgb, var(--surface0) 92%, var(--blue));
   box-shadow: 0 18px 48px rgba(0, 0, 0, 0.35);
+}
+/* Keep the update prompt clear of the chat composer. */
+body:has(.terminal-drawer.is-open) .update-notification { left: 20px; right: auto; }
+@media (max-width: 1180px) {
+  body:has(.terminal-drawer.is-open) .update-notification { display: none; }
 }
 .update-notification-copy {
   display: flex;

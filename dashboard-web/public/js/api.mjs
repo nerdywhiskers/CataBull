@@ -108,7 +108,7 @@ export const api = {
   reportExportUrl: (filename) => `/api/v1/reports/${encodeURIComponent(filename)}/export.zip`,
 
   // Metrics
-  getMetrics: () => request('/metrics'),
+  getMetrics: (range = {}) => request('/metrics?' + new URLSearchParams(range)),
   getPatternsMetrics: () => request('/metrics/patterns'),
   getFollowupMetrics: () => request('/metrics/followup'),
 
@@ -176,7 +176,8 @@ export const api = {
   // Terminal agent detection (claude / codex / opencode / hermes / openclaw on PATH)
   terminalAgents: () => request('/terminal/agents'),
   testAgent: (name) => request('/terminal/test', { method: 'POST', body: { name } }),
-  runTerminalPrompt: (agent, prompt, { signal, timeoutMs, continueSession, sessionId } = {}) => request('/terminal/run', { method: 'POST', body: { agent, prompt, timeoutMs, continueSession, sessionId }, signal }),
+  chatModels: agent => request('/terminal/models?agent=' + encodeURIComponent(agent)),
+  runTerminalPrompt: (agent, prompt, { signal, timeoutMs, continueSession, sessionId, model } = {}) => request('/terminal/run', { method: 'POST', body: { agent, prompt, timeoutMs, continueSession, sessionId, model }, signal }),
   deleteUserProfile: (confirmName) => request('/profile', { method: 'DELETE', body: { confirmName } }),
 
   // Multiple profiles

@@ -1,3 +1,4 @@
+import { journeyCard, drawJourney } from './journey-chart.mjs';
 import { api } from '../api.mjs';
 import { render as renderMemoryView } from './memory.mjs';
 import { render as renderReportsView } from './reports.mjs';
@@ -64,6 +65,7 @@ export async function render(container, subTab) {
 
 const TIME_RANGES = [
   { key: 'all', label: 'All time' },
+  { key: 'month', label: 'This month' },
   { key: '30d', label: 'Last 30 days' },
   { key: '7d', label: 'Last 7 days' },
 ];
@@ -211,66 +213,84 @@ function renderFollowupCard(followup) {
   `;
 }
 
-async function renderOverview(container) {
+let custom = {};
+function dateKey(date) {
+  return [date.getFullYear(), String(date.getMonth() + 1).padStart(2, '0'), String(date.getDate()).padStart(2, '0')].join('-');
+}
+
+function selectedRange() {
+  if (currentTimeRange === 'all') return {};
+  if (currentTimeRange === 'custom') return custom;
+  const now = new Date();
+  const to = dateKey(now);
+  if (currentTimeRange === 'month') now.setDate(1);
+  else now.setDate(now.getDate() - parseInt(currentTimeRange, 10) + 1);
+  return { from: dateKey(now), to };
+}
+
+async function renderOverview(host) {
+  const range = selectedRange();
+  host.innerHTML = `
+    <div class="analytics-subtoolbar journey-toolbar">
+      <div class="analytics-range-group">
+        ${TIME_RANGES.map(tr => `<button class="btn btn-sm${currentTimeRange === tr.key ? ' btn-primary' : ''}" aria-pressed="${currentTimeRange === tr.key}" data-time-range="${tr.key}">${tr.label}</button>`).join('')}
+      </div>
+      <form aria-label="Custom date range">
+        <input required type="date" aria-label="From" name="from" value="${range.from || ''}">
+        <input required type="date" aria-label="Through" name="to" value="${range.to || ''}">
+        <button class="btn btn-sm${currentTimeRange === 'custom' ? ' btn-primary' : ''}">Apply</button>
+      </form>
+    </div>
+    <div data-cohort></div>`;
+  host.querySelectorAll('[data-time-range]').forEach(btn => {
+    btn.onclick = () => {
+      currentTimeRange = btn.dataset.timeRange;
+      renderOverview(host);
+    };
+  });
+  const form = host.querySelector('form');
+  form.oninput = () => form.elements.to.setCustomValidity('');
+  form.onsubmit = event => {
+    event.preventDefault();
+    const { from, to } = Object.fromEntries(new FormData(form));
+    if (from > to) {
+      form.elements.to.setCustomValidity('End date must follow or match start date.');
+      form.reportValidity();
+      return;
+    }
+    custom = { from, to };
+    currentTimeRange = 'custom';
+    renderOverview(host);
+  };
+  // A fresh subtree owns each request; retired responses cannot overwrite a newer cohort.
+  const container = host.querySelector('[data-cohort]');
   container.innerHTML = '<div class="empty-state"><p>Loading analytics...</p></div>';
   let metricsData;
   let patternsData = null;
   let followupData = null;
   try {
     [metricsData, patternsData, followupData] = await Promise.all([
-      api.getMetrics(),
+      api.getMetrics(range),
       api.getPatternsMetrics().catch((error) => ({ error: error.message })),
       api.getFollowupMetrics().catch((error) => ({ error: error.message })),
     ]);
   } catch {
-    container.innerHTML = '<div class="empty-state"><h3>No data yet</h3><p>Evaluate some offers to see analytics.</p></div>';
+    container.innerHTML = '<div class="empty-state"><h3>Could not load analytics</h3><p>Try the date range again.</p></div>';
     return;
   }
 
+  if (!container.isConnected) return;
   const { pipeline, progress } = metricsData;
-  if (!pipeline || pipeline.total === 0) {
-    container.innerHTML = `
-      <div class="grid-2" style="margin-bottom:24px">
-        ${renderPatternsCard(patternsData)}
-        ${renderFollowupCard(followupData)}
-      </div>
-      <div class="empty-state"><h3>No tracker analytics yet</h3><p>Evaluate some offers to see funnel and score analytics here.</p></div>
-    `;
+  const note = range.from ? `By application date (tracker date if unavailable). ${metricsData.undated} undated rows excluded. Outcomes through today.` : 'All tracked dates';
+  if (!pipeline || !pipeline.total) {
+    container.innerHTML = `<div class="empty-state"><h3>No records in this period</h3><p>${note}</p></div>`;
     return;
   }
-
-  // Filter by time range
-  const now = Date.now();
-  const dayMs = 86400000;
-  const cutoff = currentTimeRange === '30d' ? now - 30 * dayMs : currentTimeRange === '7d' ? now - 7 * dayMs : 0;
-
-  function isRecent(dateStr) {
-    if (!dateStr) return true; // no date = include all
-    const d = new Date(dateStr).getTime();
-    return cutoff === 0 || d >= cutoff;
-  }
-
-  // Funnel is already aggregated server-side. Keep it stable for now rather
-  // than pretending we can time-slice it client-side without the raw app list.
   const filteredFunnel = progress.funnelStages;
-
-  // Filter weekly activity
-  const filteredWeekly = cutoff === 0
-    ? progress.weeklyActivity
-    : progress.weeklyActivity.filter(w => {
-        const weekStart = new Date(w.week + '-01T00:00:00').getTime();
-        return weekStart >= cutoff;
-      });
-
+  const filteredWeekly = progress.weeklyActivity;
   container.innerHTML = `
-    <div class="analytics-subtoolbar">
-      <div class="analytics-range-group">
-        ${TIME_RANGES.map(tr => `
-          <button class="btn btn-sm${currentTimeRange === tr.key ? ' btn-primary' : ''}" data-time-range="${tr.key}">${tr.label}</button>
-        `).join('')}
-      </div>
-      <span class="analytics-total">${pipeline.total} total offers evaluated</span>
-    </div>
+    <p class="journey-note">${note}</p>
+    ${journeyCard(progress.journey)}
 
     <div class="grid-5" style="margin-bottom:24px">
       <div class="stat-card">
@@ -331,6 +351,7 @@ async function renderOverview(container) {
       </div>
     </div>
 
+    <h3 class="journey-note">Patterns and follow-ups · All time</h3>
     <div class="grid-2" style="margin-bottom:24px">
       ${renderPatternsCard(patternsData)}
       ${renderFollowupCard(followupData)}
@@ -343,11 +364,5 @@ async function renderOverview(container) {
     </div>` : ''}
   `;
 
-  // Time range buttons
-  container.querySelectorAll('[data-time-range]').forEach(btn => {
-    btn.onclick = () => {
-      currentTimeRange = btn.dataset.timeRange;
-      renderOverview(container);
-    };
-  });
+  drawJourney(container, progress.journey);
 }

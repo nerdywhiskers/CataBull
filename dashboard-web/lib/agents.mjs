@@ -1,3 +1,4 @@
+import { validModel } from '../public/js/lib/chat-models.mjs';
 import { execFileSync, spawn } from 'child_process';
 import { platform } from 'os';
 import { join } from 'path';
@@ -177,9 +178,11 @@ export function detectAgents() {
 //   - 'argv': prompt is already embedded in `args` (via a flag like
 //     `-q`/`--message`). runAgentPrint must NOT write stdin in that case
 //     — these CLIs don't read prompts from stdin and will hang or error.
-export function agentPrintArgs(agentName, root, { allowEdits = false, sessionId = null, continueSession = false, prompt = '' } = {}) {
+export function agentPrintArgs(agentName, root, { allowEdits = false, sessionId = null, continueSession = false, prompt = '', model = '' } = {}) {
+  if (!validModel(model)) throw new TypeError('Invalid agent model');
+  const selection = model ? ['--model', model] : [];
   if (agentName === 'claude') {
-    const args = ['-p', '--output-format', 'text'];
+    const args = ['-p', '--output-format', 'text', ...selection];
     // Claude print-mode creates a named session with --session-id on the first
     // turn, but follow-up turns must use --resume <id>. Reusing --session-id on
     // an existing session fails with "Session ID ... is already in use."
@@ -197,7 +200,7 @@ export function agentPrintArgs(agentName, root, { allowEdits = false, sessionId 
     // exec aborts non-zero and the caller surfaces a 502. Harmless when the
     // workspace *is* a git tree (dev/project-tree mode).
     const args = [
-      'exec',
+      'exec', ...selection,
       '--skip-git-repo-check',
       '--sandbox', 'workspace-write',
       '-c', 'approval_policy="never"',
@@ -215,7 +218,7 @@ export function agentPrintArgs(agentName, root, { allowEdits = false, sessionId 
   }
 
   if (agentName === 'opencode') {
-    const args = ['run', '--format', 'json', '--dir', root];
+    const args = ['run', '--format', 'json', '--dir', root, ...selection];
     // opencode supports resuming a specific prior session via --session once
     // we know the real session id from a previous run. Fall back to
     // --continue only when the dashboard merely knows "there was a prior
@@ -239,7 +242,7 @@ export function agentPrintArgs(agentName, root, { allowEdits = false, sessionId 
     //     the next message starts a fresh session.
     // hermes does not read prompts from stdin in this mode, so promptVia
     // must be 'argv' — runAgentPrint will close stdin without writing.
-    const args = ['chat'];
+    const args = ['chat', ...selection];
     if (continueSession) args.push('--continue');
     args.push('-q', prompt, '-Q', '--yolo');
     return {
@@ -272,7 +275,7 @@ export function agentPrintArgs(agentName, root, { allowEdits = false, sessionId 
     //     keys in the shell env, bypassing openclaw's own config. Gateway
     //     mode is the documented normal path. (The previous `--agent`
     //     with no value was a bug — `--agent <id>` requires a value.)
-    const args = ['agent', '--agent', 'main'];
+    const args = ['agent', '--agent', 'main', ...selection];
     if (sessionId) args.push('--session-id', sessionId);
     args.push('--message', prompt, '--json');
     return {
@@ -483,12 +486,13 @@ export function runAgentPrint(agentName, prompt, root, {
   timeoutMs = 600_000,
   allowEdits = false,
   rejectOnError = false,
+  model = '',
   continueSession = false,
   sessionId = null,
 } = {}) {
   return new Promise((resolve, reject) => {
     const command = resolveAgentCommand(agentName);
-    const plan = agentPrintArgs(agentName, root, { allowEdits, continueSession, sessionId, prompt });
+    const plan = agentPrintArgs(agentName, root, { allowEdits, continueSession, sessionId, prompt, model });
 
     const fail = (payload) => {
       if (rejectOnError) reject(new Error(payload.error));

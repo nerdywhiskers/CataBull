@@ -1,3 +1,5 @@
+import { validModel } from '../lib/chat-models.mjs';
+import { listModes, runModePrompt } from '../lib/modes.mjs';
 import { api } from '../api.mjs';
 import { isPermissionLine, stripAnsi } from '../lib/ansi.mjs';
 import { isSessionConflict } from '../lib/session-conflict.mjs';
@@ -8,9 +10,6 @@ import {
   addUserMessage,
   focusInput as focusChatInput,
   getMessagesSnapshot,
-  handleError as handleChatError,
-  handleExit as handleChatExit,
-  handleOutput as handleChatOutput,
   hideWorkingMessage,
   init as initChatUi,
   restoreMessages as restoreChatMessages,
@@ -18,20 +17,14 @@ import {
   showWorkingMessage,
 } from './chatui.mjs';
 
-let term = null;
-let fitAddon = null;
-let ws = null;
 let agents = [];
 let currentAgent = '';
 let drawerInitialized = false;
-let terminalInitialized = false;
 let drawerVisible = false;
 let agentsReady = null;
-let lastOutputAt = 0;
-let rawBacklog = '';
-let currentView = localStorage.getItem('catabull-terminal-view') || 'chat';
-let reconnectTimer = null;
 let suppressTranscriptPersistence = false;
+let activeChatContextId = '';
+const drafts = new Map();
 function shouldAutoOpenDrawer() {
   // On mobile the drawer becomes a full overlay. Reopening it automatically
   // from a desktop preference hides the dashboard behind chat on first load.
@@ -44,9 +37,6 @@ const CHAT_RECORDS_STORAGE_KEY = 'catabull-chat-session-records';
 const CURRENT_CHAT_RECORD_STORAGE_KEY = 'catabull-chat-current-session-record';
 const MAX_SESSION_RECORDS = 20;
 
-const DEFAULT_COLS = 120;
-const DEFAULT_ROWS = 20;
-
 // Per-agent capability map populated from /terminal/agents.
 let continuationSupport = {};
 
@@ -58,6 +48,7 @@ const agentSessions = loadAgentSessions();
 const chatRecords = loadChatRecords();
 let currentChatRecordId = loadCurrentChatRecordId();
 ensureCurrentChatRecord();
+activeChatContextId = currentChatRecordId;
 pruneOrphanedAgentSessions();
 
 function loadAgentSessions() {
@@ -101,6 +92,7 @@ function loadCurrentChatRecordId() {
 function createChatRecord({ agent = currentAgent || '', sessionId = null, messages = [] } = {}) {
   return {
     id: newSessionId(),
+    model: preferredModel(agent),
     agent,
     sessionId,
     messages,
@@ -191,9 +183,19 @@ function ensureCurrentChatRecord() {
   return record;
 }
 
+// Keep unsent prompts in memory only, never in localStorage or session titles.
+function switchDraft(nextId) {
+  const input = document.getElementById('chat-composer-input');
+  if (!input) return;
+  if (input.value) drafts.set(currentChatRecordId, input.value);
+  else drafts.delete(currentChatRecordId);
+  input.value = drafts.get(nextId) || '';
+  input.dispatchEvent(new Event('input'));
+}
+
 function trimChatRecords() {
   chatRecords.sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0));
-  chatRecords.splice(MAX_SESSION_RECORDS);
+  for (const removed of chatRecords.splice(MAX_SESSION_RECORDS)) drafts.delete(removed.id);
 }
 
 function restoreCurrentChatTranscript() {
@@ -222,8 +224,14 @@ export function resolveAgentSwitchTarget({ currentRecord = null, nextAgent = '',
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))[0] || null;
 }
 
-function activateChatRecord(record, { reconnect = true } = {}) {
+function activateChatRecord(record) {
   if (!record) return;
+  if (record.agent && !agents.includes(record.agent)) {
+    addSystemMessage('This conversation’s agent is not installed.', 'error');
+    return;
+  }
+  switchDraft(record.id);
+  activeChatContextId = newSessionId();
   currentChatRecordId = record.id;
   saveCurrentChatRecordId();
   if (record.agent && agents.includes(record.agent)) {
@@ -231,15 +239,14 @@ function activateChatRecord(record, { reconnect = true } = {}) {
     localStorage.setItem(AGENT_STORAGE_KEY, currentAgent);
     document.getElementById('agent-select') && (document.getElementById('agent-select').value = currentAgent);
   }
-  if (record.agent && record.sessionId) {
-    agentSessions[record.agent] = record.sessionId;
+  if (record.agent) {
+    if (record.sessionId) agentSessions[record.agent] = record.sessionId;
+    else delete agentSessions[record.agent];
     saveAgentSessions();
   }
   setChatAgent(currentAgent);
-  clearTerminalOutput();
   restoreCurrentChatTranscript();
-  disconnectSession({ state: drawerVisible ? 'connecting' : 'disconnected' });
-  if (drawerVisible && reconnect) connect();
+  refreshModels();
 }
 export function formatSessionRecordForMenu(record = {}, now = Date.now()) {
   const updatedAt = Number(record.updatedAt || 0);
@@ -260,13 +267,14 @@ export function formatSessionRecordForMenu(record = {}, now = Date.now()) {
     id: record.id,
     title: record.title || sessionRecordTitle(record.messages, record.agent),
     agent: record.agent || '',
+    model: record.model || '',
     updatedLabel,
   };
 }
 
 function listSessionRecordsForMenu() {
   return chatRecords
-    .filter(record => Array.isArray(record.messages) && record.messages.length > 0)
+    .filter(record => drafts.has(record.id) || (Array.isArray(record.messages) && record.messages.length > 0))
     .sort((a, b) => (b.updatedAt || 0) - (a.updatedAt || 0))
     .map(record => formatSessionRecordForMenu(record));
 }
@@ -305,34 +313,13 @@ function ensureSessionId(name) {
   return agentSessions[name];
 }
 
+export function shouldApplyChatTurn(turnId, currentTurnId) {
+  return Boolean(turnId && currentTurnId && turnId === currentTurnId);
+}
+
+// Sticky-session agents create a named session on turn one, then resume it.
 export function shouldContinueAgentSession({ supportsContinuation, hasSession }) {
-  // Sticky-session agents create a named session on turn one, then must resume
-  // that same id on follow-up turns. Resume-last agents only need a boolean
-  // "seen before" marker. In both cases, an existing marker means continue.
   return Boolean(supportsContinuation && hasSession);
-}
-
-export function terminalPromptDispatchPlan(agentName = '', text = '') {
-  const prompt = String(text || '');
-  if ((agentName || '').toLowerCase() === 'codex') {
-    // Codex's PTY/TUI path needs the prompt text to settle in the composer
-    // before Enter lands; combining `${text}\r` or firing both frames in the
-    // same tick can leave the prompt typed but never submitted.
-    return [
-      { data: prompt, delayMs: 0 },
-      { data: '\r', delayMs: 350 },
-    ];
-  }
-  return [{ data: `${prompt}\r`, delayMs: 0 }];
-}
-
-async function sendPromptToTerminalSession(socket, agentName, text) {
-  for (const step of terminalPromptDispatchPlan(agentName, text)) {
-    if (step.delayMs > 0) {
-      await new Promise(resolve => setTimeout(resolve, step.delayMs));
-    }
-    socket.send(JSON.stringify({ type: 'input', data: step.data }));
-  }
 }
 
 export function textContainsPermissionPrompt(value = '') {
@@ -366,6 +353,7 @@ async function loadAgents() {
       currentRecord,
     });
     if (currentAgent && !currentRecord.agent) {
+      currentRecord.model = preferredModel(currentAgent);
       currentRecord.agent = currentAgent;
       currentRecord.updatedAt = currentRecord.updatedAt || Date.now();
       saveChatRecords();
@@ -391,7 +379,7 @@ function updateStatus(state) {
     ? 'var(--yellow)'
     : 'var(--red)';
   const text = state === 'connected'
-    ? 'Connected'
+    ? 'Agent available'
     : state === 'connecting'
     ? 'Connecting…'
     : 'Disconnected';
@@ -400,51 +388,27 @@ function updateStatus(state) {
   if (toggleBtn) toggleBtn.title = `Toggle chat (Ctrl+\`) — ${text}`;
 }
 
-function writeRaw(data) {
-  rawBacklog += data;
-  if (term) term.write(data);
-}
-
-function writeRawLine(data) {
-  writeRaw(`${data}\r\n`);
-}
-
-function logSystem(text, tone = 'default') {
-  const color = tone === 'error' ? '210' : '141';
-  writeRawLine(`\x1b[38;5;${color}m  ${text}\x1b[0m`);
-  addSystemMessage(text, tone);
-}
-
-function clearTerminalOutput() {
-  rawBacklog = '';
-  if (term) term.clear();
-}
-
 function syncChatUiToCurrentAgent() {
   restoreCurrentChatTranscript();
-}
-
-function clearSessionOutput({ resetChat = true } = {}) {
-  clearTerminalOutput();
-  if (resetChat) resetChatUi(currentAgent);
-  else syncChatUiToCurrentAgent();
+  refreshModels();
 }
 
 // "Reset" rotates the current agent's session id so the next message starts
 // a brand-new conversation instead of resuming the previous one. Also wipes
-// the visible chat history. Doesn't kill the raw PTY — that's separate.
+// the visible chat history.
 function resetChatSession() {
+  activeChatContextId = newSessionId();
   if (currentAgent) {
     delete agentSessions[currentAgent];
     saveAgentSessions();
   }
   const record = createChatRecord({ agent: currentAgent });
   chatRecords.unshift(record);
+  switchDraft(record.id);
   currentChatRecordId = record.id;
   saveCurrentChatRecordId();
   trimChatRecords();
   saveChatRecords();
-  clearTerminalOutput();
   syncChatUiToCurrentAgent();
 }
 
@@ -459,8 +423,10 @@ function switchActiveAgent(nextAgent) {
 
   if (target) {
     if (target === currentRecord) {
+      target.model = preferredModel(nextAgent);
+      target.sessionId = null;
       target.agent = nextAgent;
-      if (agentSessions[nextAgent]) target.sessionId = agentSessions[nextAgent];
+      // An empty thread must not inherit another thread's agent session.
       target.updatedAt = Date.now();
       saveChatRecords();
     }
@@ -480,142 +446,6 @@ function switchActiveAgent(nextAgent) {
   currentAgent = nextAgent;
   localStorage.setItem(AGENT_STORAGE_KEY, currentAgent);
   activateChatRecord(record);
-}
-
-function ensureTerminal() {
-  const container = document.getElementById('terminal');
-  if (!container || terminalInitialized) return;
-
-  term = new Terminal({
-    theme: {
-      background: '#181825',
-      foreground: '#cdd6f4',
-      cursor: '#f5e0dc',
-      cursorAccent: '#181825',
-      selectionBackground: '#45475a',
-      black: '#45475a', red: '#f38ba8', green: '#a6e3a1', yellow: '#f9e2af',
-      blue: '#89b4fa', magenta: '#cba6f7', cyan: '#89dceb', white: '#cdd6f4',
-      brightBlack: '#585b70', brightRed: '#f38ba8', brightGreen: '#a6e3a1', brightYellow: '#f9e2af',
-      brightBlue: '#89b4fa', brightMagenta: '#cba6f7', brightCyan: '#89dceb', brightWhite: '#cdd6f4',
-    },
-    fontFamily: "'SF Mono', 'Fira Code', 'Cascadia Code', Consolas, monospace",
-    fontSize: 14,
-    lineHeight: 1.4,
-    cursorBlink: true,
-    cursorStyle: 'bar',
-    scrollback: 5000,
-  });
-
-  fitAddon = new FitAddon.FitAddon();
-  term.loadAddon(fitAddon);
-  term.open(container);
-  term.write(rawBacklog);
-  fitAddon.fit();
-
-  term.onData((data) => {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'input', data }));
-    }
-  });
-
-  term.onResize(({ cols, rows }) => {
-    if (ws && ws.readyState === WebSocket.OPEN) {
-      ws.send(JSON.stringify({ type: 'resize', cols, rows }));
-    }
-  });
-
-  const resizeObserver = new ResizeObserver(() => {
-    if (!drawerVisible || currentView !== 'raw') return;
-    syncMainOffset();
-    if (fitAddon) fitAddon.fit();
-  });
-  resizeObserver.observe(container);
-
-  terminalInitialized = true;
-}
-
-function clearReconnectTimer() {
-  if (!reconnectTimer) return;
-  clearTimeout(reconnectTimer);
-  reconnectTimer = null;
-}
-
-function scheduleReconnect(delayMs = 1000) {
-  if (reconnectTimer || !drawerVisible || !currentAgent) return;
-  updateStatus('connecting');
-  reconnectTimer = setTimeout(() => {
-    reconnectTimer = null;
-    connect();
-  }, delayMs);
-}
-
-function disconnectSession({ state = 'disconnected' } = {}) {
-  clearReconnectTimer();
-  const socket = ws;
-  ws = null;
-  if (socket) {
-    try { socket.close(); } catch {}
-  }
-  updateStatus(state);
-}
-
-function connect() {
-  if (!currentAgent || !drawerVisible) {
-    updateStatus('disconnected');
-    return;
-  }
-  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
-
-  clearReconnectTimer();
-
-  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  const cols = term ? term.cols : DEFAULT_COLS;
-  const rows = term ? term.rows : DEFAULT_ROWS;
-  const socket = new WebSocket(`${protocol}//${location.host}/api/v1/terminal/ws?agent=${encodeURIComponent(currentAgent)}&cols=${cols}&rows=${rows}`);
-  ws = socket;
-  updateStatus('connecting');
-
-  socket.onopen = () => {
-    if (ws !== socket) return;
-    updateStatus('connected');
-    setChatAgent(currentAgent);
-    if (term && currentView === 'raw') {
-      fitAddon?.fit();
-      socket.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
-      term.focus();
-    }
-  };
-
-  socket.onmessage = (event) => {
-    if (ws !== socket) return;
-    try {
-      const msg = JSON.parse(event.data);
-      if (msg.type === 'output') {
-        writeRaw(msg.data);
-        handleChatOutput(msg.data);
-        lastOutputAt = Date.now();
-      } else if (msg.type === 'exit') {
-        writeRawLine(`\x1b[38;5;245m  Session ended (exit code: ${msg.code})\x1b[0m`);
-        handleChatExit(msg.code);
-        updateStatus('disconnected');
-      } else if (msg.type === 'error') {
-        writeRawLine(`\x1b[38;5;210m  Error: ${msg.data}\x1b[0m`);
-        handleChatError(`Error: ${msg.data}`);
-      }
-    } catch {}
-  };
-
-  socket.onclose = () => {
-    if (ws !== socket) return;
-    ws = null;
-    updateStatus('disconnected');
-    scheduleReconnect();
-  };
-  socket.onerror = () => {
-    if (ws !== socket) return;
-    writeRawLine('\x1b[38;5;210m  Connection error\x1b[0m');
-    handleChatError('Connection error');
-  };
 }
 
 function syncMainOffset() {
@@ -646,7 +476,6 @@ function attachDrag(el, { markDragging } = {}) {
       shell.style.setProperty('--rail-width', `${newW}px`);
       try { localStorage.setItem('catabull-rail-width', String(newW)); } catch {}
       syncMainOffset();
-      if (fitAddon && currentView === 'raw') fitAddon.fit();
     };
     const onUp = () => {
       if (markDragging) el.classList.remove('dragging');
@@ -664,36 +493,66 @@ function setupDragResize() {
   attachDrag(document.getElementById('terminal-resize-handle'), { markDragging: true });
 }
 
-function applyViewMode(nextView) {
-  currentView = nextView === 'raw' ? 'raw' : 'chat';
-  localStorage.setItem('catabull-terminal-view', currentView);
+function preferredModel(agent) {
+  const value = localStorage.getItem(`catabull-model:${agent}`) || '';
+  return validModel(value) ? value : '';
+}
 
-  const terminalEl = document.getElementById('terminal');
-  const chatEl = document.getElementById('chat-pane');
-  const chatBtn = document.getElementById('terminal-view-chat');
-  const rawBtn = document.getElementById('terminal-view-raw');
-
-  if (terminalEl) terminalEl.style.display = currentView === 'raw' ? 'block' : 'none';
-  if (chatEl) chatEl.style.display = currentView === 'chat' ? 'flex' : 'none';
-  if (chatBtn) chatBtn.classList.toggle('active', currentView === 'chat');
-  if (rawBtn) rawBtn.classList.toggle('active', currentView === 'raw');
-
-  if (currentView === 'raw' && drawerVisible) {
-    ensureTerminal();
-    connect();
-    setTimeout(() => {
-      if (fitAddon) fitAddon.fit();
-      if (ws && ws.readyState === WebSocket.OPEN && term) {
-        ws.send(JSON.stringify({ type: 'resize', cols: term.cols, rows: term.rows }));
-      }
-      term?.focus();
-    }, 50);
-  } else if (currentView === 'chat' && drawerVisible) {
-    focusChatInput();
+let menuRevision = 0;
+function refreshModels() {
+  const select = document.getElementById('chat-model');
+  const input = document.getElementById('chat-model-id');
+  if (!select || !input) return;
+  updateStatus(currentAgent ? 'connected' : 'disconnected');
+  const revision = ++menuRevision;
+  const agent = currentAgent;
+  const record = ensureCurrentChatRecord();
+  const selected = record.agent === agent && validModel(record.model) ? record.model : preferredModel(agent);
+  select.disabled = !agent;
+  select.replaceChildren(new Option('Agent default', ''), new Option('Custom model…', '*'));
+  const add = id => {
+    if (id && validModel(id) && !Array.from(select.options).some(o => o.value === id)) {
+      select.add(new Option(id, id), select.options.length - 1);
+    }
+  };
+  add(selected);
+  select.value = selected;
+  const catalogHint = 'CLI suggestions, not verified account access';
+  select.title = selected ? `${selected} · ${catalogHint}` : catalogHint;
+  input.hidden = true;
+  input.disabled = true;
+  input.value = '';
+  input.setCustomValidity('');
+  function remember(model) {
+    record.model = model;
+    saveChatRecords();
+    localStorage.setItem(`catabull-model:${agent}`, model);
   }
+  select.onchange = () => {
+    input.hidden = select.value !== '*';
+    input.disabled = input.hidden;
+    select.title = input.hidden ? [select.value, catalogHint].filter(Boolean).join(' · ') : 'Enter a custom model ID';
+    if (!input.hidden) { input.oninput(); input.focus(); return; }
+    input.setCustomValidity('');
+    remember(select.value);
+  };
+  input.oninput = () => {
+    const value = input.value.trim();
+    const ok = value && validModel(value);
+    input.setCustomValidity(ok ? '' : 'Enter a valid model ID, or choose Agent default.');
+    if (ok) remember(value);
+  };
+  if (!agent) return;
+  for (const item of chatRecords) if (item.agent === agent) add(item.model);
+  api.chatModels(agent).then(({ models }) => {
+    if (revision === menuRevision) models.forEach(add);
+  }).catch(() => {}); // CLI default and manual ID still work offline.
 }
 
 async function submitFromChatView(text) {
+  const match = /^\/catabull\s+(\S+)\s*([\s\S]*)$/i.exec(text);
+  const skill = match && listModes().find(mode => mode.slash === match[1]);
+  if (skill) return runModePrompt(skill.id, { target: match[2], text: match[2] });
   return runPrompt(text);
 }
 
@@ -723,18 +582,9 @@ export async function show({ persist = true } = {}) {
     drawerInitialized = true;
   }
 
-  if (currentView === 'raw') ensureTerminal();
-  applyViewMode(currentView);
-  connect();
-
-  setTimeout(() => {
-    syncMainOffset();
-    if (fitAddon && currentView === 'raw') fitAddon.fit();
-  }, 50);
-
   if (agentsReady) { try { await agentsReady; } catch {} }
-  if (!currentAgent) return;
-  connect();
+  syncMainOffset();
+  focusChatInput();
 }
 
 export function hide({ persist = true } = {}) {
@@ -749,7 +599,6 @@ export function hide({ persist = true } = {}) {
     main.classList.remove('with-drawer-right');
     main.style.removeProperty('--drawer-offset');
   }
-  disconnectSession();
   if (persist) localStorage.setItem('catabull-terminal-open', 'false');
   drawerVisible = false;
 }
@@ -765,8 +614,6 @@ export function toggle() {
 const CHAT_RUN_TIMEOUT_MS = 1_830_000;
 
 export async function runPrompt(text, {
-  readinessTimeoutMs = 45000,
-  quiescentMs = 700,
   timeoutMs = CHAT_RUN_TIMEOUT_MS,
   displayText,
 } = {}) {
@@ -783,6 +630,14 @@ export async function runPrompt(text, {
   // case covers free-form user typing where they already see what they
   // wrote in the composer.
   await show();
+  const turnContextId = activeChatContextId;
+  const record = ensureCurrentChatRecord();
+  const model = record.agent === currentAgent && validModel(record.model) ? record.model : preferredModel(currentAgent);
+  const custom = document.getElementById('chat-model-id');
+  if (custom && !custom.hidden && !custom.reportValidity()) {
+    custom.focus();
+    return false;
+  }
   addUserMessage(displayText || text);
 
   if (!currentAgent) {
@@ -791,7 +646,7 @@ export async function runPrompt(text, {
   }
 
 
-  if (currentView === 'chat') {
+  {
     showWorkingMessage(`${currentAgent} is working`, currentAgent);
     // claude and openclaw can create or resume a concrete session id that the
     // dashboard owns. opencode can resume a concrete prior session id too, but
@@ -817,6 +672,7 @@ export async function runPrompt(text, {
       try {
         return await api.runTerminalPrompt(currentAgent, text, {
           signal: controller.signal,
+          model,
           timeoutMs: timeoutMs - 30_000,
           continueSession,
           sessionId,
@@ -831,6 +687,7 @@ export async function runPrompt(text, {
       if (supportsContinuation && createsSessionFromProvidedId) sessionId = ensureSessionId(currentAgent);
       else if (supportsContinuation && currentAgent === 'opencode' && hadSession) sessionId = agentSessions[currentAgent];
       let result = await attempt(sessionId);
+      if (!shouldApplyChatTurn(turnContextId, activeChatContextId)) return false;
 
       if (!result?.ok && createsSessionFromProvidedId && isSessionConflict(result?.error)) {
         // Session conflict — rotate the uuid and retry once. The user
@@ -841,6 +698,7 @@ export async function runPrompt(text, {
         sessionId = ensureSessionId(currentAgent);
         addSystemMessage('Started a fresh session — the previous one was busy elsewhere.');
         result = await attempt(sessionId);
+        if (!shouldApplyChatTurn(turnContextId, activeChatContextId)) return false;
       }
 
       if (result?.ok) {
@@ -855,7 +713,7 @@ export async function runPrompt(text, {
           saveChatRecords();
         }
         if (textContainsPermissionPrompt(result.output)) {
-          addPermissionMessage('Approval prompt detected in agent output. Open Raw terminal to answer interactive prompts.');
+          addPermissionMessage('Approval prompt detected in agent output. Complete this request in the agent CLI.');
         }
         try {
           window.dispatchEvent(new CustomEvent('catabull:data-maybe-changed', {
@@ -879,48 +737,19 @@ export async function runPrompt(text, {
       hideWorkingMessage();
       if (textContainsPermissionPrompt(result?.error)) {
         addPermissionMessage(result.error);
-        addSystemMessage('Approval required. Switch to Raw terminal to answer interactive prompts.', 'error');
+        addSystemMessage('Approval required. Complete this request in the agent CLI.', 'error');
         return false;
       }
       addSystemMessage(result?.error || `${currentAgent} request failed.`, 'error');
       return false;
     } catch (error) {
+      if (!shouldApplyChatTurn(turnContextId, activeChatContextId)) return false;
       hideWorkingMessage();
       addSystemMessage(error.message || `${currentAgent} request failed or timed out.`, 'error');
       return false;
     }
   }
 
-  const wsDeadline = Date.now() + 12000;
-  while (Date.now() < wsDeadline) {
-    if (ws && ws.readyState === WebSocket.OPEN) break;
-    await new Promise(resolve => setTimeout(resolve, 150));
-  }
-  if (!ws || ws.readyState !== WebSocket.OPEN) {
-    addSystemMessage('Could not connect to the terminal session.', 'error');
-    return false;
-  }
-
-  // Wait for the agent to go quiescent before pasting the prompt, so the
-  // slash command doesn't land mid-startup-output. Lower quiescentMs (700ms
-  // vs the old 1800ms) makes the paste feel snappy without losing reliability.
-  const waitStartedAt = Date.now();
-  const deadline = waitStartedAt + readinessTimeoutMs;
-  let ready = false;
-  while (Date.now() < deadline) {
-    await new Promise(resolve => setTimeout(resolve, 100));
-    if (lastOutputAt > waitStartedAt && (Date.now() - lastOutputAt) > quiescentMs) {
-      ready = true;
-      break;
-    }
-  }
-
-  if (!ready) {
-    logSystem('Agent still initializing, sending prompt anyway', 'error');
-  }
-
-  await sendPromptToTerminalSession(ws, currentAgent, text);
-  return true;
 }
 
 export function isVisible() {
@@ -945,28 +774,29 @@ export async function init() {
     });
     syncChatUiToCurrentAgent();
   });
-  applyViewMode(currentView);
 
   const drawer = document.getElementById('terminal-drawer');
   if (drawer) drawer.classList.add('dock-right');
 
+  document.getElementById('chat-close')?.addEventListener('click', () => {
+    hide();
+    document.getElementById('terminal-toggle')?.focus({ preventScroll: true });
+  });
   const select = document.getElementById('agent-select');
+  if (select && !agents.length) {
+    select.replaceChildren(new Option('No agent found', ''));
+    select.disabled = true;
+  }
   if (select && agents.length) {
-    select.innerHTML = agents.map(agent => `<option value="${agent}"${agent === currentAgent ? ' selected' : ''}>${agent}</option>`).join('');
+    select.replaceChildren(...agents.map(agent => new Option(agent, agent)));
     select.value = currentAgent;
     select.onchange = (event) => {
       const nextAgent = event.target.value;
-      if (currentView === 'raw' && nextAgent && nextAgent !== currentAgent) {
-        writeRawLine(`\x1b[38;5;141m  Switching to ${nextAgent}...\x1b[0m`);
-      }
       switchActiveAgent(nextAgent);
     };
   }
 
   document.getElementById('terminal-toggle')?.addEventListener('click', toggle);
-
-  document.getElementById('terminal-view-chat')?.addEventListener('click', () => applyViewMode('chat'));
-  document.getElementById('terminal-view-raw')?.addEventListener('click', () => applyViewMode('raw'));
 
   document.addEventListener('keydown', (event) => {
     if (event.ctrlKey && event.key === '`') {
@@ -975,6 +805,9 @@ export async function init() {
     }
   });
 
+  window.matchMedia?.('(max-width: 1180px)').addEventListener?.('change', event => {
+    if (event.matches && drawerVisible) hide({ persist: false });
+  });
   if (shouldAutoOpenDrawer()) {
     setTimeout(() => { show({ persist: false }); }, 0);
   } else {
