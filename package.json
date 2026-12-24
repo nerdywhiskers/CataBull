@@ -1,6 +1,6 @@
 {
   "name": "catabull",
-  "version": "1.4.1",
+  "version": "1.5.0",
   "description": "AI-powered job search pipeline — local-first dashboard, scanner, evaluator, and tailored application bundles built on Claude Code / Codex / OpenCode / Gemini / Hermes / OpenClaw",
   "bin": {
     "catabull": "bin/catabull.mjs"
