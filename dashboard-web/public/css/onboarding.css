@@ -498,6 +498,19 @@
 
 /* Done screen */
 .onboarding-done { text-align: center; }
+/* Ink & Iris onboarding: paper cards, editorial step titles, cobalt progress. */
+.onboarding-define, .cv-dropzone, .summary-card, .onboarding-tip,
+.onboarding-status, .industry-pill, .site-pill {
+  box-shadow: 0 2px 10px rgba(16, 35, 66, 0.06);
+}
+.step-pill.active, .industry-pill.selected .industry-pill-label,
+.site-pill.selected .site-pill-label { color: var(--primary); }
+.step-pill.active .step-dot, .step-pill.done .step-dot { background: var(--primary); }
+.industry-pill.selected, .site-pill.selected {
+  border-color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 7%, var(--surface0));
+}
+
 .onboarding-done h2 { font-size: 24px; margin-bottom: 12px; color: var(--green); }
 .onboarding-done p { color: var(--subtext); margin-bottom: 24px; }
 .done-actions { display: flex; gap: 12px; justify-content: center; }

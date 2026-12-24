@@ -207,9 +207,11 @@ body {
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
 .grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
 .grid-4 { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; gap: 16px; }
+.grid-5 { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 16px; }
 .grid-2 > *,
 .grid-3 > *,
-.grid-4 > * { min-width: 0; }
+.grid-4 > *,
+.grid-5 > * { min-width: 0; }
 
 /* ── Right rail (chat / terminal) ────────────────────────────────────── */
 .terminal-drawer {
@@ -220,6 +222,8 @@ body {
   width: 100%;
   display: flex;
   flex-direction: column;
+  color-scheme: dark;
+  color: var(--text);
   background: var(--glass-rail);
   backdrop-filter: blur(16px) saturate(140%);
   -webkit-backdrop-filter: blur(16px) saturate(140%);
@@ -243,47 +247,63 @@ body {
 .terminal-resize-handle.dragging { background: var(--primary); opacity: 0.45; }
 
 .terminal-drawer-header {
+  position: relative;
+  z-index: 3;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px;
-  gap: 12px;
+  padding: 6px 10px;
+  gap: 8px;
   border-bottom: 1px solid var(--border-soft);
   flex-shrink: 0;
-  min-height: 73px;
+}
+
+.rail-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  flex: none;
+}
+
+.btn.rail-header-button {
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+}
+
+.rail-header-button[aria-expanded="true"] {
+  background: var(--surface1);
+  color: var(--text);
+}
+
+.terminal-drawer :where(button, input, select, textarea):focus-visible {
+  outline: 2px solid var(--primary-soft);
+  outline-offset: 2px;
 }
 
 .rail-brand {
   display: flex;
   align-items: center;
-  gap: 12px;
+  gap: 8px;
   min-width: 0;
 }
 .rail-brand-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  background: linear-gradient(135deg, #8B5CF6 0%, #5254DF 100%);
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: var(--radius);
+  background: var(--primary);
   color: var(--primary-bright);
   flex-shrink: 0;
-  box-shadow: 0 6px 18px rgba(124, 58, 237, 0.4);
 }
-.rail-brand-text { display: flex; flex-direction: column; min-width: 0; }
 .rail-brand-name {
   font-family: var(--font-ui);
-  font-weight: 700;
+  font-weight: 600;
   font-size: 12px;
-  letter-spacing: 0.05em;
   color: var(--text);
-}
-.rail-brand-model {
-  font-family: var(--font-body);
-  font-weight: 500;
-  font-size: 10px;
-  color: var(--subtext);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -317,35 +337,6 @@ select.terminal-header-agent {
 select.terminal-header-agent:hover { background-color: var(--surface2); border-color: var(--border); }
 select.terminal-header-agent option { background: var(--mantle); color: var(--text); }
 
-.terminal-view-toggle {
-  display: inline-flex;
-  align-items: center;
-  background: var(--surface2);
-  border-radius: var(--radius);
-  padding: 4px;
-  gap: 4px;
-}
-.terminal-view-btn {
-  border: none;
-  background: transparent;
-  color: var(--subtext);
-  font-family: var(--font-ui);
-  font-size: 10px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
-  padding: 4px 12px;
-  border-radius: 6px;
-  cursor: pointer;
-  transition: background var(--transition), color var(--transition);
-  text-transform: uppercase;
-}
-.terminal-view-btn:hover { color: var(--text); }
-.terminal-view-btn.active {
-  background: var(--primary);
-  color: var(--primary-bright);
-  font-weight: 700;
-}
-
 .terminal-content {
   flex: 1;
   min-height: 0;
@@ -354,10 +345,7 @@ select.terminal-header-agent option { background: var(--mantle); color: var(--te
   flex-direction: column;
 }
 
-.chat-pane,
-.terminal-body { flex: 1; min-height: 0; }
-.chat-pane { display: none; height: 100%; min-width: 0; }
-.terminal-body { overflow: hidden; padding: 4px; min-width: 0; }
+.chat-pane { display: flex; flex: 1; min-height: 0; min-width: 0; }
 
 /* Empty state used across views */
 .empty-state {
@@ -383,6 +371,7 @@ select.terminal-header-agent option { background: var(--mantle); color: var(--te
     top: 64px;
     right: 0;
     bottom: 0;
+    align-self: stretch;
     height: auto;
     transform: translateX(100%);
     transition: transform 220ms ease;
@@ -414,6 +403,15 @@ select.terminal-header-agent option { background: var(--mantle); color: var(--te
     display: none;
   }
 }
+
+/* Ink & Iris navigation treatment — preserve existing shell and breakpoints. */
+.nav {
+  background: var(--glass-nav);
+  border-bottom-color: rgba(248, 245, 237, 0.12);
+}
+.nav-tab.active::after { background: var(--primary-soft); box-shadow: none; }
+.nav-brand-accent { background-image: linear-gradient(135deg, #DCCFFF, #AF91FF); }
+.terminal-drawer { background: var(--glass-rail); }
 
 @media (max-width: 720px) {
   .nav { padding: 0 16px; gap: 12px; }

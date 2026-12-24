@@ -72,7 +72,7 @@ export const api = {
 
   // Applications
   getApplications: () => request('/applications'),
-  getContextualScores: (urls = []) => request('/applications/contextual-scores', { method: 'POST', body: { urls } }),
+  getContextualScores: (urls = [], scope = 'pipeline') => request('/applications/contextual-scores', { method: 'POST', body: { urls, scope } }),
   updateApplication: (num, status) => request(`/applications/${num}`, { method: 'PATCH', body: { status } }),
 
   // Tailor bundle (PR 1.5)
@@ -97,6 +97,9 @@ export const api = {
     request('/pipeline/item', { method: 'PATCH', body: { url, company, role, postedAt, location, newUrl } }),
   addPending: ({ url, company, role, postedAt, location } = {}) =>
     request('/pipeline/add', { method: 'POST', body: { url, company, role, postedAt, location } }),
+  addDiscoveryToPipeline: (url) => request('/discover/add-to-pipeline', { method: 'POST', body: { url } }),
+  addDiscoveriesToPipeline: (urls) => request('/discover/add-to-pipeline/bulk', { method: 'POST', body: { urls } }),
+  deleteDiscovery: (urls) => request('/discover/delete', { method: 'POST', body: { urls } }),
 
   // Reports
   getReports: () => request('/reports'),
@@ -105,7 +108,7 @@ export const api = {
   reportExportUrl: (filename) => `/api/v1/reports/${encodeURIComponent(filename)}/export.zip`,
 
   // Metrics
-  getMetrics: () => request('/metrics'),
+  getMetrics: (range = {}) => request('/metrics?' + new URLSearchParams(range)),
   getPatternsMetrics: () => request('/metrics/patterns'),
   getFollowupMetrics: () => request('/metrics/followup'),
 
@@ -173,7 +176,8 @@ export const api = {
   // Terminal agent detection (claude / codex / opencode / hermes / openclaw on PATH)
   terminalAgents: () => request('/terminal/agents'),
   testAgent: (name) => request('/terminal/test', { method: 'POST', body: { name } }),
-  runTerminalPrompt: (agent, prompt, { signal, timeoutMs, continueSession, sessionId } = {}) => request('/terminal/run', { method: 'POST', body: { agent, prompt, timeoutMs, continueSession, sessionId }, signal }),
+  chatModels: agent => request('/terminal/models?agent=' + encodeURIComponent(agent)),
+  runTerminalPrompt: (agent, prompt, { signal, timeoutMs, continueSession, sessionId, model } = {}) => request('/terminal/run', { method: 'POST', body: { agent, prompt, timeoutMs, continueSession, sessionId, model }, signal }),
   deleteUserProfile: (confirmName) => request('/profile', { method: 'DELETE', body: { confirmName } }),
 
   // Multiple profiles

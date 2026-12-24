@@ -15,6 +15,9 @@ import {
   mergePendingContextualState,
 } from '../lib/pending-contextual-scoring.mjs';
 
+import { journeyOf } from '../lib/journey.mjs';
+const appliedIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
+
 let apps = [];
 let pending = [];
 let skipped = [];
@@ -23,7 +26,10 @@ let portalsData = null;         // tracked_companies, for industry lookup on pen
 let selected = new Set();       // pending URLs
 let selectedApps = new Set();   // application nums
 let minPendingScore = 0;
+let exactPendingScore = null;
 let currentFilter = 'pending';
+let interviewScope = 'all';
+let interviewOutcome = 'all';
 let sortCol = 'score';
 let sortDir = 'desc';
 let expandedRow = null;
@@ -343,8 +349,25 @@ function activeFilterCount() {
   return n;
 }
 
+function interviewControls() {
+  const rows = apps.map(a => journeyOf(a)).filter(j => j.interviewed);
+  const past = rows.filter(j => j.past).length;
+  return `<div class="interview-controls">
+    ${[['all', 'All', rows.length], ['active', 'Active', rows.length - past], ['past', 'Past', past]].map(([key, label, n]) =>
+      `<button class="btn btn-sm ${key === interviewScope ? 'btn-primary' : ''}" data-history="${key}" aria-pressed="${key === interviewScope}">${label} (${n})</button>`).join('')}
+    ${interviewScope === 'past' ? `<select id="interview-outcome" aria-label="Past outcome">
+      ${[['all','All outcomes'], ['offered','Offers'], ['rejected','Rejected'], ['other','Other']].map(([key,label]) =>
+        `<option value="${key}" ${interviewOutcome === key ? 'selected' : ''}>${label}</option>`).join('')}</select>` : ''}
+  </div>`;
+}
+
 function filtered() {
   return apps.filter(a => {
+    if (currentFilter === 'interview') {
+      const j = journeyOf(a);
+      return j.interviewed && matchesSearch(a) && (interviewScope === 'all' ||
+        (interviewScope === 'active' ? !j.past : j.past && (interviewOutcome === 'all' || j.outcome === interviewOutcome)));
+    }
     if (currentFilter === 'all') return true;
     if (currentFilter === 'top') return a.score >= 4.0 && a.statusNormalized !== 'skip';
     if (a.statusNormalized !== currentFilter) return false;
@@ -358,7 +381,7 @@ function sorted(list) {
     let cmp = 0;
     switch (sortCol) {
       case 'score': cmp = a.score - b.score; break;
-      case 'date': cmp = a.date.localeCompare(b.date); break;
+      case 'date': cmp = currentFilter === 'interview' ? journeyOf(a).date.localeCompare(journeyOf(b).date) : a.date.localeCompare(b.date); break;
       case 'company': cmp = a.company.localeCompare(b.company); break;
       case 'status': cmp = statusPri(a.statusNormalized) - statusPri(b.statusNormalized); break;
       default: cmp = a.score - b.score;
@@ -415,9 +438,10 @@ export function pendingNeedsContextualScore(item, { force = false } = {}) {
   return Boolean(item?.url && (force || item.contextualScoreSource !== 'llm'));
 }
 
-export function pendingPassesScoreFilters(item, { topOnly = false, minScore = 0 } = {}) {
+export function pendingPassesScoreFilters(item, { exactScore = null, minScore = 0 } = {}) {
   const score = Number(item?.relevance ?? 0);
-  return (!topOnly || score >= 4) && score >= minScore;
+  if (Number.isFinite(exactScore) && score.toFixed(1) !== Number(exactScore).toFixed(1)) return false;
+  return score >= minScore;
 }
 
 export function renderPendingScoreButton(item) {
@@ -548,6 +572,7 @@ function renderInsightCards() {
 
 export function countApplicationsForTab(applications, key, { pendingCount = 0, skippedCount = 0, expiredCount = 0 } = {}) {
   if (key === 'pending') return pendingCount;
+  if (key === 'interview') return applications.filter(a => journeyOf(a).interviewed).length;
   if (key === 'all') return applications.length;
   if (key === 'top') return applications.filter(a => a.score >= 4.0 && a.statusNormalized !== 'skip').length;
   if (key === 'skip') return applications.filter(a => a.statusNormalized === 'skip').length + skippedCount + expiredCount;
@@ -555,10 +580,12 @@ export function countApplicationsForTab(applications, key, { pendingCount = 0, s
 }
 
 export function applicationDateColumnLabel(filter) {
+  if (filter === 'interview') return 'Last interview';
   return filter === 'applied' ? 'Applied On' : 'Date';
 }
 
 export function applicationDateValue(app = {}, filter) {
+  if (filter === 'interview') return journeyOf(app).date || '—';
   if (filter === 'applied') return app.appliedAt || app.date || '—';
   return app.date || '—';
 }
@@ -573,15 +600,12 @@ function tabCount(key) {
 
 export const PIPELINE_FILTERS = [
   { key: 'pending', label: 'Pending' },
-  { key: 'all', label: 'All' },
   { key: 'tailored', label: 'Tailored' },
   { key: 'applied', label: 'Applied' },
-  { key: 'responded', label: 'Responded' },
   { key: 'rejected', label: 'Rejected' },
   { key: 'interview', label: 'Interview' },
   { key: 'offer', label: 'Offer' },
   { key: 'discarded', label: 'Discarded' },
-  { key: 'top', label: 'Top \u22654' },
   { key: 'skip', label: 'Skip' },
 ];
 
@@ -1013,7 +1037,10 @@ export function setPendingSelectionForItems(selectedUrls, items = [], checked = 
 function renderPending(pageItems = null) {
   if (!pending.length) return `<div class="empty-state"><h3>No pending jobs</h3><p>Run a scan to discover new roles, or paste a job description in the chat.</p></div>`;
 
-  const baseFiltered = pending.filter(p => pendingPassesScoreFilters(p, { minScore: minPendingScore }));
+  const baseFiltered = pending.filter(p => pendingPassesScoreFilters(p, {
+    minScore: minPendingScore,
+    exactScore: exactPendingScore,
+  }));
   const fullFiltered = baseFiltered.filter(p => matchesSearch(p)).filter(matchesPendingFilter);
   const filtered = pageItems ?? fullFiltered;
 
@@ -1029,7 +1056,7 @@ function renderPending(pageItems = null) {
       <span class="pipeline-batchbar-count">${selected.size} selected</span>
       <button class="btn btn-sm btn-outline" id="batch-skip-btn">Skip</button>
       <button class="btn btn-sm btn-secondary" id="batch-tailor-btn">Tailor</button>
-      <button class="btn btn-sm btn-soft" id="batch-apply-btn">Mark Applied</button>
+      <button class="btn btn-sm btn-soft" id="batch-apply-btn">${appliedIcon} Mark Applied</button>
       <button class="btn btn-sm btn-outline btn-danger" id="batch-delete-btn" title="Permanently delete selected pending jobs">Delete</button>
       <button class="btn btn-ghost btn-sm" id="batch-clear-btn" style="margin-left:auto">Clear</button>
     </div>
@@ -1060,7 +1087,7 @@ function renderPending(pageItems = null) {
           <a href="${esc(p.url)}" target="_blank" class="btn btn-ghost btn-sm" title="Open posting">&#x2197;</a>
           <button class="btn btn-sm btn-outline pending-skip-btn" data-url="${esc(p.url)}" title="Skip this role" ${isTailoring ? 'disabled' : ''}>Skip</button>
           <button class="btn btn-sm btn-secondary pending-tailor-btn" data-url="${esc(p.url)}" data-company="${esc(p.company)}" data-role="${esc(p.role)}" title="Score this role and draft a tailored CV when it is a strong fit" ${isTailoring ? 'disabled' : ''}>${isTailoring ? `<span class="spinner"></span>${esc(tailorLabel)}` : 'Tailor'}</button>
-          <button class="btn btn-sm btn-soft pending-apply-btn" data-url="${esc(p.url)}" data-company="${esc(p.company)}" data-role="${esc(p.role)}" title="Mark as Applied" ${isTailoring ? 'disabled' : ''}>Applied</button>
+          <button class="btn btn-sm btn-soft pending-apply-btn" data-url="${esc(p.url)}" data-company="${esc(p.company)}" data-role="${esc(p.role)}" title="Mark as Applied" ${isTailoring ? 'disabled' : ''}>${appliedIcon} Applied</button>
           ${isTailoring ? '' : overflowMenu([
               { label: 'Edit role', onClick: () => openPendingEditModal(p) },
               { label: 'Deep Research', onClick: () => runModePrompt('deep', { company: p.company, role: p.role, url: p.url }) },
@@ -1156,13 +1183,14 @@ function renderSkipped() {
 }
 
 function renderTable(items) {
+  if (!items.length && currentFilter === 'interview') return '<div class="empty-state"><h3>No matching interviews</h3><p>Try All or change the outcome or search.</p></div>';
   if (!items.length && currentFilter === 'skip') {
     if (skipped.length || expired.length) return renderSkipped();
     return `<div class="empty-state"><h3>No skipped jobs</h3></div>`;
   }
   if (!items.length) return `<div class="empty-state"><h3>No applications yet</h3><p>Tailor a job to get started.</p></div>`;
 
-  const batchActions = batchActionsForFilter(currentFilter);
+  const batchActions = currentFilter === 'interview' && interviewScope !== 'active' ? [] : batchActionsForFilter(currentFilter);
   const showCheckboxes = batchActions.length > 0;
   const anyAppSelected = selectedApps.size > 0;
   const allAppsSelected = showCheckboxes && items.length > 0 && items.every(a => selectedApps.has(a.num));
@@ -1236,8 +1264,8 @@ function renderTable(items) {
       </td>
     </tr>`;
 
-    if (expandedRow === a.num && a.enrichment) {
-      const e = a.enrichment;
+    if (expandedRow === a.num && (a.enrichment || currentFilter === 'interview')) {
+      const e = a.enrichment || {};
       const colSpan = showCheckboxes ? 8 : 7;
       rows += `<tr class="expanded"><td colspan="${colSpan}"><div class="row-detail">
         <div><dt>Archetype</dt><dd>${esc(e.archetype || '—')}</dd></div>
@@ -1246,6 +1274,7 @@ function renderTable(items) {
         <div><dt>Comp</dt><dd>${esc(e.comp || '—')}</dd></div>
         <div><dt>${esc(dateColumnLabel)}</dt><dd>${esc(applicationDateValue(a, currentFilter))}</dd></div>
         <div><dt>Last event</dt><dd>${esc(a.lastEventType ? `${a.lastEventType} · ${a.lastEventAt || '—'}` : '—')}</dd></div>
+        ${currentFilter === 'interview' ? `<div><dt>Timeline</dt><dd>${(a.eventTimeline || []).map(e => `${esc(e.date)} · ${esc(e.event)}`).join('<br>') || 'No dated events'}</dd></div>` : ''}
         <div><dt>Notes</dt><dd>${esc(a.notes || '—')}</dd></div>
         ${renderScoreBreakdown(a)}
       </div></td></tr>`;
@@ -1516,7 +1545,15 @@ function attachOverflowListeners(container) {
   });
 }
 
-export async function render(container) {
+export async function render(container, param = '') {
+  if (param === 'interviews' || param === 'interviews/past') {
+    currentFilter = 'interview';
+    interviewScope = param.endsWith('/past') ? 'past' : 'all';
+    interviewOutcome = 'all';
+    searchQuery = '';
+    currentPage = 1;
+    selectedApps.clear();
+  }
   ensureLiveRefresh(container);
   container.innerHTML = `
     <div class="pipeline-shell">
@@ -1559,7 +1596,10 @@ function update(container) {
   const fullItems = isPending ? [] : sorted(filtered());
   const fullPending = isPending
     ? pending
-        .filter(p => pendingPassesScoreFilters(p, { minScore: minPendingScore }))
+        .filter(p => pendingPassesScoreFilters(p, {
+          minScore: minPendingScore,
+          exactScore: exactPendingScore,
+        }))
         .filter(matchesSearch)
         .filter(matchesPendingFilter)
     : [];
@@ -1645,6 +1685,10 @@ function update(container) {
               <span>Min score: <strong id="pipeline-min-label">${minPendingScore.toFixed(1)}</strong></span>
               <input type="range" min="0" max="5" step="0.5" value="${minPendingScore}" id="pipeline-min-input" />
             </label>
+            <label class="discover-exact-score pipeline-exact-score">
+              <span>Exact</span>
+              <input class="form-input" type="number" min="0" max="5" step="0.1" inputmode="decimal" placeholder="Any" value="${exactPendingScore == null ? '' : exactPendingScore.toFixed(1)}" id="pipeline-exact-input" aria-label="Exact score" />
+            </label>
             <button class="btn btn-sm btn-outline" id="pending-rescore-btn" type="button"${contextualScoringActive ? ' disabled' : ''}>AI Rescore</button>
           ` : ''}
           <div class="pipeline-toolbar-actions">
@@ -1659,6 +1703,7 @@ function update(container) {
         </div>
       </section>
 
+      ${currentFilter === 'interview' ? interviewControls() : ''}
       ${tableInner}
 
       ${renderInsightCards()}
@@ -1667,6 +1712,19 @@ function update(container) {
     </div>
   `;
 
+
+  function changeHistory(scope, outcome = 'all') {
+    interviewScope = scope;
+    interviewOutcome = outcome;
+    selectedApps.clear();
+    currentPage = 1;
+    update(container);
+  }
+  container.querySelectorAll('[data-history]').forEach(btn => {
+    btn.onclick = () => changeHistory(btn.dataset.history);
+  });
+  const outcome = container.querySelector('#interview-outcome');
+  if (outcome) outcome.onchange = () => changeHistory('past', outcome.value);
 
   // Filter tab clicks
   container.querySelectorAll('.filter-tab').forEach(btn => {
@@ -1817,6 +1875,21 @@ function update(container) {
     currentPage = 1;
     update(container);
   });
+  const exactScoreInput = container.querySelector('#pipeline-exact-input');
+  if (exactScoreInput) {
+    let exactScoreDebounce;
+    exactScoreInput.addEventListener('input', (e) => {
+      clearTimeout(exactScoreDebounce);
+      const rawValue = e.target.value;
+      exactScoreDebounce = setTimeout(() => {
+        const parsed = Number.parseFloat(rawValue);
+        exactPendingScore = Number.isFinite(parsed) && parsed >= 0 && parsed <= 5 ? parsed : null;
+        selected.clear();
+        currentPage = 1;
+        preserveFocus(container, () => update(container));
+      }, 150);
+    });
+  }
 
   container.querySelector('#pending-rescore-btn')?.addEventListener('click', async () => {
     try {

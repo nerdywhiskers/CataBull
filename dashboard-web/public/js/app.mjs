@@ -80,7 +80,7 @@ async function init() {
   } catch { /* ok */ }
 
   // Theme toggle
-  const savedTheme = localStorage.getItem('catabull-theme') || 'dark';
+  const savedTheme = localStorage.getItem('catabull-theme') || 'light';
   document.documentElement.setAttribute('data-theme', savedTheme);
   updateThemeIcon(savedTheme);
 

@@ -3,6 +3,7 @@ import { renderMarkdown } from '../components/markdown.mjs';
 import { listModes } from '../lib/modes.mjs';
 
 const MAX_ECHO_AGE_MS = 30000;
+const SCROLL_BOTTOM_THRESHOLD = 72;
 const COMMAND_PREFIX = '/catabull';
 
 let root = null;
@@ -11,10 +12,10 @@ let onNewChatRequest = null;
 let onListSessionsRequest = null;
 let onSelectSessionRequest = null;
 let messagesEl = null;
+let jumpToLatestEl = null;
 let formEl = null;
 let inputEl = null;
 let sendEl = null;
-let newChatEl = null;
 let sessionPickerEl = null;
 let sessionMenuEl = null;
 let suggestionsEl = null;
@@ -27,6 +28,7 @@ let activeSuggestionIndex = -1;
 let commandSuggestions = null;
 let workingMessageId = null;
 let onMessagesChange = null;
+let followingOutput = true;
 
 const MAX_PERSISTED_MESSAGES = 200;
 const PERSISTABLE_ROLES = new Set(['user', 'assistant', 'system', 'permission']);
@@ -174,8 +176,13 @@ function renderMessage(message) {
   `;
 }
 
+export function shouldFollowChatOutput({ scrollHeight = 0, scrollTop = 0, clientHeight = 0, threshold = SCROLL_BOTTOM_THRESHOLD } = {}) {
+  return scrollHeight - scrollTop - clientHeight <= threshold;
+}
+
 function renderMessages() {
   if (!messagesEl) return;
+  const shouldFollow = followingOutput || shouldFollowChatOutput(messagesEl);
   messagesEl.innerHTML = messages.length
     ? messages.map(renderMessage).join('')
     : `
@@ -183,11 +190,17 @@ function renderMessages() {
         <span class="chat-empty-icon" aria-hidden="true">
           <svg width="44" height="44" viewBox="0 0 44 44" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="M9 12h26a3 3 0 0 1 3 3v14a3 3 0 0 1-3 3H17l-7 7v-7H9a3 3 0 0 1-3-3V15a3 3 0 0 1 3-3z"/><circle cx="17" cy="22" r="1.6" fill="currentColor" stroke="none"/><circle cx="22" cy="22" r="1.6" fill="currentColor" stroke="none"/><circle cx="27" cy="22" r="1.6" fill="currentColor" stroke="none"/></svg>
         </span>
-        <h3>Chat View</h3>
-        <p>Send a prompt here or launch a mode from the dashboard. Raw terminal stays one click away.</p>
+        <h3>How can I help?</h3>
+        <p>Choose a skill to evaluate a role, tailor your CV or prepare for an interview.</p>
       </div>
     `;
-  messagesEl.scrollTop = messagesEl.scrollHeight;
+  if (shouldFollow) {
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    followingOutput = true;
+  } else {
+    followingOutput = false;
+  }
+  if (jumpToLatestEl) jumpToLatestEl.hidden = followingOutput || !messages.length;
   emitMessagesChange();
 }
 
@@ -207,7 +220,7 @@ function getCommandSuggestions() {
 }
 
 function suggestionHint(item) {
-  if (!item.needsTarget) return 'Runs immediately.';
+  if (!item.needsTarget) return 'Insert into chat.';
   if (item.targetKind === 'url') return 'Add a job URL after the command.';
   if (item.targetKind === 'company') return 'Add a company name after the command.';
   if (item.targetKind === 'jd-text') return 'Paste the job text or prompt context after the command.';
@@ -235,7 +248,7 @@ function renderSessionMenu(records = []) {
       ${visible.map((record) => `
         <button type="button" class="chat-session-item" data-session-record-id="${escapeAttribute(record.id)}">
           <span class="chat-session-main">${esc(sessionTitle(record))}</span>
-          <span class="chat-session-meta">${esc(record.agent || 'agent')} · ${esc(record.updatedLabel || '')}</span>
+          <span class="chat-session-meta">${esc(record.agent || 'agent')}${record.model ? ' / ' + esc(record.model) : ''} · ${esc(record.updatedLabel || '')}</span>
         </button>
       `).join('')}
     </div>
@@ -245,6 +258,7 @@ function renderSessionMenu(records = []) {
 function closeSessionMenu() {
   if (!sessionMenuEl) return;
   sessionMenuEl.hidden = true;
+  sessionPickerEl?.setAttribute('aria-expanded', 'false');
 }
 
 function toggleSessionMenu() {
@@ -254,8 +268,11 @@ function toggleSessionMenu() {
     return;
   }
   const records = typeof onListSessionsRequest === 'function' ? onListSessionsRequest() : [];
+  closeSuggestions();
   renderSessionMenu(records);
   sessionMenuEl.hidden = false;
+  sessionPickerEl?.setAttribute('aria-expanded', 'true');
+  sessionMenuEl.querySelector('button')?.focus({ preventScroll: true });
 }
 
 function parseCommandQuery(value = '') {
@@ -287,6 +304,7 @@ function closeSuggestions() {
 
 function renderSuggestions() {
   if (!suggestionsEl) return;
+  root.querySelector('#chat-skills')?.setAttribute('aria-expanded', String(Boolean(visibleSuggestions.length)));
   if (!visibleSuggestions.length) {
     suggestionsEl.hidden = true;
     suggestionsEl.innerHTML = '';
@@ -295,8 +313,8 @@ function renderSuggestions() {
 
   suggestionsEl.hidden = false;
   suggestionsEl.innerHTML = `
-    <div class="chat-command-header">CataBull commands</div>
-    <div class="chat-command-list" role="listbox" aria-label="CataBull commands">
+    <div class="chat-command-header">CataBull skills</div>
+    <div class="chat-command-list" role="listbox" aria-label="CataBull skills">
       ${visibleSuggestions.map((item, index) => `
         <button
           type="button"
@@ -332,7 +350,9 @@ function updateSuggestions() {
 function applySuggestion(index) {
   const item = visibleSuggestions[index];
   if (!item || !inputEl) return false;
-  inputEl.value = item.command + (item.needsTarget ? ' ' : '');
+  const draft = parseCommandQuery(inputEl.value) === null ? inputEl.value : '';
+  inputEl.setCustomValidity('');
+  inputEl.value = item.command + (draft || item.needsTarget ? ' ' + draft : '');
   inputEl.focus();
   inputEl.setSelectionRange(inputEl.value.length, inputEl.value.length);
   closeSuggestions();
@@ -356,6 +376,12 @@ function bindComposer() {
     event.preventDefault();
     const value = inputEl.value.trim();
     if (!value || !onSubmitPrompt) return;
+    const incomplete = getCommandSuggestions().find(item => item.needsTarget && item.command === value);
+    if (incomplete) {
+      inputEl.setCustomValidity(suggestionHint(incomplete));
+      inputEl.reportValidity();
+      return;
+    }
     inputEl.value = '';
     closeSuggestions();
     await onSubmitPrompt(value);
@@ -392,10 +418,11 @@ function bindComposer() {
     }
   });
 
-  inputEl.addEventListener('input', updateSuggestions);
+  inputEl.addEventListener('input', () => { inputEl.setCustomValidity(''); updateSuggestions(); });
   inputEl.addEventListener('focus', updateSuggestions);
 
-  suggestionsEl.addEventListener('mousedown', (event) => {
+  suggestionsEl.addEventListener('mousedown', event => event.preventDefault());
+  suggestionsEl.addEventListener('click', (event) => {
     const button = event.target.closest('[data-command-index]');
     if (!button) return;
     event.preventDefault();
@@ -415,55 +442,85 @@ export function init(container, { onSubmit, onNewChat, onListSessions, onSelectS
   root.innerHTML = `
     <div class="chatui-shell">
       <div class="chat-messages" id="chat-messages"></div>
+      <button type="button" class="chat-jump-latest" id="chat-jump-latest" hidden>Jump to latest ↓</button>
       <form class="chat-composer" id="chat-composer">
-        <textarea id="chat-composer-input" class="form-textarea chat-composer-input" placeholder="Ask CataBull something or type /catabull to show a list of commands" rows="3"></textarea>
-        <div class="chat-command-suggestions" id="chat-command-suggestions" hidden></div>
-        <div class="chat-composer-actions">
-          <button type="button" class="btn btn-ghost btn-sm chat-new-btn" id="chat-new-btn" title="Start a new chat">+ New</button>
-          <div class="chat-session-picker">
-            <button type="button" class="btn btn-ghost btn-sm chat-session-btn" id="chat-session-btn" title="Previous sessions" aria-label="Previous sessions">
-              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 12a9 9 0 1 0 3-6.7"/><path d="M3 3v6h6"/><path d="M12 7v5l3 2"/></svg>
-            </button>
-            <div class="chat-session-menu" id="chat-session-menu" hidden></div>
+        <div class="chat-composer-field">
+          <textarea aria-label="Message" id="chat-composer-input" class="chat-composer-input" placeholder="Ask CataBull or type / for skills…" rows="3"></textarea>
+          <div class="chat-composer-footer">
+            <div class="chat-pickers">
+              <label>Agent<select id="agent-select"></select></label>
+              <label>Model<select id="chat-model"></select></label>
+              <input id="chat-model-id" aria-label="Custom model ID" placeholder="Model ID or provider/model" maxlength="200" required disabled hidden>
+            </div>
+            <div class="chat-composer-actions">
+              <button type="button" class="btn btn-ghost btn-sm" id="chat-skills" aria-expanded="false" aria-controls="chat-command-suggestions">
+                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.5 14.7 9l6.8 3-6.8 2.7L12 21.5l-2.7-6.8L2.5 12l6.8-3z"/></svg>
+                Skills
+              </button>
+              <button type="submit" class="btn btn-primary btn-sm" id="chat-composer-send">Send</button>
+            </div>
           </div>
-          <span class="chat-composer-hint">Enter to send, Shift+Enter for a new line.</span>
-          <button type="submit" class="btn btn-primary btn-sm" id="chat-composer-send">Send</button>
         </div>
+        <div class="chat-command-suggestions" id="chat-command-suggestions" hidden></div>
       </form>
     </div>
   `;
 
   messagesEl = root.querySelector('#chat-messages');
+  jumpToLatestEl = root.querySelector('#chat-jump-latest');
   formEl = root.querySelector('#chat-composer');
   inputEl = root.querySelector('#chat-composer-input');
   sendEl = root.querySelector('#chat-composer-send');
-  newChatEl = root.querySelector('#chat-new-btn');
-  sessionPickerEl = root.querySelector('#chat-session-btn');
-  sessionMenuEl = root.querySelector('#chat-session-menu');
+  const rail = root.closest('#terminal-drawer');
+  const newChatEl = rail?.querySelector('#chat-new-btn');
+  sessionPickerEl = rail?.querySelector('#chat-session-btn');
+  sessionMenuEl = rail?.querySelector('#chat-session-menu');
   suggestionsEl = root.querySelector('#chat-command-suggestions');
 
   bindComposer();
-  if (newChatEl) {
-    newChatEl.addEventListener('click', () => {
-      closeSessionMenu();
-      if (typeof onNewChatRequest === 'function') onNewChatRequest();
-    });
+  const skills = root.querySelector('#chat-skills');
+  skills.onclick = () => {
+    if (!suggestionsEl.hidden) { closeSuggestions(); return; }
+    closeSessionMenu();
+    inputEl.focus();
+    visibleSuggestions = getCommandSuggestions();
+    activeSuggestionIndex = 0;
+    renderSuggestions();
+  };
+  document.addEventListener('click', event => {
+    if (!formEl.contains(event.target)) closeSuggestions();
+    if (!sessionPickerEl?.contains(event.target) && !sessionMenuEl?.contains(event.target)) closeSessionMenu();
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key !== 'Escape' || !sessionMenuEl || sessionMenuEl.hidden) return;
+    event.preventDefault();
+    closeSessionMenu();
+    sessionPickerEl?.focus({ preventScroll: true });
+  });
+  if (messagesEl) {
+    messagesEl.addEventListener('scroll', () => {
+      followingOutput = shouldFollowChatOutput(messagesEl);
+      if (jumpToLatestEl) jumpToLatestEl.hidden = followingOutput || !messages.length;
+    }, { passive: true });
   }
-  if (sessionPickerEl) {
-    sessionPickerEl.addEventListener('click', (event) => {
-      event.stopPropagation();
-      toggleSessionMenu();
-    });
-  }
-  if (sessionMenuEl) {
-    sessionMenuEl.addEventListener('click', (event) => {
-      const button = event.target.closest('[data-session-record-id]');
-      if (!button) return;
-      closeSessionMenu();
-      if (typeof onSelectSessionRequest === 'function') onSelectSessionRequest(button.dataset.sessionRecordId);
-    });
-  }
-  document.addEventListener('click', closeSessionMenu);
+  jumpToLatestEl?.addEventListener('click', () => {
+    followingOutput = true;
+    messagesEl.scrollTop = messagesEl.scrollHeight;
+    jumpToLatestEl.hidden = true;
+  });
+  newChatEl?.addEventListener('click', () => {
+    closeSessionMenu();
+    if (typeof onNewChatRequest === 'function') onNewChatRequest();
+    focusInput();
+  });
+  sessionPickerEl?.addEventListener('click', toggleSessionMenu);
+  sessionMenuEl?.addEventListener('click', event => {
+    const button = event.target.closest('[data-session-record-id]');
+    if (!button) return;
+    closeSessionMenu();
+    if (typeof onSelectSessionRequest === 'function') onSelectSessionRequest(button.dataset.sessionRecordId);
+    focusInput();
+  });
   renderMessages();
 }
 

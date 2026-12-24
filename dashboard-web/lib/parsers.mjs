@@ -1,6 +1,7 @@
 import { asWorkspace } from '../../lib/workspace.mjs';
 import { tailorSlug } from '../../lib/tailor.mjs';
 import { inferTailorBundleFromReport } from '../../lib/tailor-bundle.mjs';
+import { canonicalJobUrlKey, sameJobPosting } from '../../lib/role-identity.mjs';
 import { applicationEventsPath, applicationsPath } from './writers.mjs';
 
 function existingTailorBundlePaths(ws, paths = {}) {
@@ -211,27 +212,24 @@ function enrichFromApplicationEvents(root, apps) {
   const events = parseApplicationEvents(root);
   if (!events.length) return;
 
-  const byRowId = new Map();
+  // Row numbers can repeat after imports. Never attach a transition to two roles.
+  const key = row => JSON.stringify([row.company, row.role].map(s => s.trim().toLowerCase()));
   const byKey = new Map();
-  for (const event of events) {
-    if (Number.isFinite(event.trackerRowId)) {
-      if (!byRowId.has(event.trackerRowId)) byRowId.set(event.trackerRowId, []);
-      byRowId.get(event.trackerRowId).push(event);
-    }
-    const key = `${String(event.company || '').trim().toLowerCase()}||${String(event.role || '').trim().toLowerCase()}`;
-    if (!byKey.has(key)) byKey.set(key, []);
-    byKey.get(key).push(event);
-  }
-
+  const ids = new Set(apps.map(a => a.trackerRowId));
   for (const app of apps) {
-    const key = `${String(app.company || '').trim().toLowerCase()}||${String(app.role || '').trim().toLowerCase()}`;
-    const timeline = (byRowId.get(app.trackerRowId) || byKey.get(key) || [])
-      .slice()
-      .sort((a, b) => {
-        const dateCmp = String(a.date || '').localeCompare(String(b.date || ''));
-        if (dateCmp !== 0) return dateCmp;
-        return events.indexOf(a) - events.indexOf(b);
-      });
+    const k = key(app);
+    if (!byKey.has(k)) byKey.set(k, []);
+    byKey.get(k).push(app);
+  }
+  for (const event of events) {
+    const candidates = byKey.get(key(event)) || [];
+    const matches = ids.has(event.trackerRowId)
+      ? candidates.filter(a => a.trackerRowId === event.trackerRowId) : candidates;
+    if (matches.length === 1) (matches[0].eventTimeline ??= []).push(event);
+  }
+  for (const app of apps) {
+    // Stable sort preserves same-day file order.
+    const timeline = (app.eventTimeline || []).sort((a, b) => a.date.localeCompare(b.date));
     if (!timeline.length) continue;
 
     app.eventTimeline = timeline;
@@ -283,7 +281,9 @@ export function parseApplications(cataBullRoot) {
       reportNumber: '',
       tailorBundle: null,
       notes: fields.length > 8 ? fields[8] : '',
-      jobUrl: '',
+      jobUrl: fields.length > 9
+        ? (fields[9].match(/https?:\/\/[^\s)]+/)?.[0] || '')
+        : '',
       enrichment: null,
     };
 
@@ -386,47 +386,22 @@ function enrichFromScanHistory(root, apps) {
   const content = asWorkspace(root).read('data/scan-history.tsv');
   if (content == null) return;
 
-  const byCompany = {};
+  const postings = [];
   for (const line of content.split('\n')) {
     const fields = line.split('\t');
     if (fields.length < 5 || fields[0] === 'url' || !fields[0].startsWith('http')) continue;
-    const key = normalizeCompany(fields[4]);
-    if (!byCompany[key]) byCompany[key] = [];
-    byCompany[key].push({ url: fields[0], title: fields[3] });
+    postings.push({ url: fields[0], company: fields[4], role: fields[3] });
   }
 
   for (const app of apps) {
     if (app.jobUrl) continue;
-    const key = normalizeCompany(app.company);
-    const matches = byCompany[key];
-    if (!matches) continue;
-    if (matches.length === 1) { app.jobUrl = matches[0].url; continue; }
-    // Pick best role match
-    const appRole = app.role.toLowerCase();
-    let best = matches[0].url, bestScore = 0;
-    for (const m of matches) {
-      let score = 0;
-      const mTitle = m.title.toLowerCase();
-      for (const word of appRole.split(/\s+/)) {
-        if (word.length > 2 && mTitle.includes(word)) score++;
-      }
-      if (score > bestScore) { bestScore = score; best = m.url; }
-    }
-    app.jobUrl = best;
+    const matches = postings.filter((posting) => sameJobPosting(app, posting));
+    const identities = new Set(matches.map((posting) => canonicalJobUrlKey(posting.url)).filter(Boolean));
+    if (identities.size === 1) app.jobUrl = matches[0].url;
   }
 }
 
-function normalizeCompany(name) {
-  let s = name.trim().toLowerCase();
-  for (const suffix of [' inc.', ' inc', ' llc', ' ltd', ' corp', ' corporation', ' technologies', ' technology', ' group', ' co.']) {
-    if (s.endsWith(suffix)) s = s.slice(0, -suffix.length);
-  }
-  return s.trim();
-}
-
-/** Parse pipeline.md and return pending, skipped, and expired offers. */
-export function parsePipeline(cataBullRoot) {
-  const content = asWorkspace(cataBullRoot).read('data/pipeline.md');
+function parseOfferQueueContent(content) {
   if (content == null) return { pending: [], skipped: [], expired: [] };
 
   const pending = [];
@@ -502,6 +477,16 @@ export function parsePipeline(cataBullRoot) {
   }
 
   return { pending, skipped, expired };
+}
+
+/** Parse pipeline.md and return pending, skipped, and expired offers. */
+export function parsePipeline(cataBullRoot) {
+  return parseOfferQueueContent(asWorkspace(cataBullRoot).read('data/pipeline.md'));
+}
+
+/** Parse the scan-backed Discover inbox. */
+export function parseDiscovery(cataBullRoot) {
+  return parseOfferQueueContent(asWorkspace(cataBullRoot).read('data/discover.md')).pending;
 }
 
 /** Load report summary (archetype, tldr, remote, comp) from a report file. */

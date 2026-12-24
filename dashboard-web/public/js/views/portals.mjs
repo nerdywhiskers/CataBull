@@ -651,7 +651,7 @@ function update(container) {
         <button class="filter-tab${activeTab === 'companies' ? ' active' : ''}" data-tab="companies">Companies</button>
         <button class="filter-tab${activeTab === 'sources' ? ' active' : ''}" data-tab="sources">Sources</button>
       </div>
-      <button class="btn btn-soft btn-sm" id="add-company-btn"><span style="font-weight:700">+</span> Add Company</button>
+      <button class="btn btn-soft btn-sm" id="add-company-btn"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg> Add Company</button>
     </div>
     ${body}
   `;
