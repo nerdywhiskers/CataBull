@@ -282,7 +282,6 @@
 .btn:disabled:hover,
 .btn[disabled]:hover { background: var(--surface1); }
 .btn-primary { background: var(--blue); color: var(--crust); border-color: var(--blue); }
-.btn-primary:hover { opacity: 0.9; }
 .btn-primary:disabled,
 .btn-primary[disabled] {
   background: var(--surface1);

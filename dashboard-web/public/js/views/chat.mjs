@@ -517,6 +517,8 @@ function refreshModels() {
   };
   add(selected);
   select.value = selected;
+  const catalogHint = 'CLI suggestions, not verified account access';
+  select.title = selected ? `${selected} · ${catalogHint}` : catalogHint;
   input.hidden = true;
   input.disabled = true;
   input.value = '';
@@ -529,6 +531,7 @@ function refreshModels() {
   select.onchange = () => {
     input.hidden = select.value !== '*';
     input.disabled = input.hidden;
+    select.title = input.hidden ? [select.value, catalogHint].filter(Boolean).join(' · ') : 'Enter a custom model ID';
     if (!input.hidden) { input.oninput(); input.focus(); return; }
     input.setCustomValidity('');
     remember(select.value);
@@ -775,7 +778,10 @@ export async function init() {
   const drawer = document.getElementById('terminal-drawer');
   if (drawer) drawer.classList.add('dock-right');
 
-  document.getElementById('chat-close')?.addEventListener('click', () => hide());
+  document.getElementById('chat-close')?.addEventListener('click', () => {
+    hide();
+    document.getElementById('terminal-toggle')?.focus({ preventScroll: true });
+  });
   const select = document.getElementById('agent-select');
   if (select && !agents.length) {
     select.replaceChildren(new Option('No agent found', ''));

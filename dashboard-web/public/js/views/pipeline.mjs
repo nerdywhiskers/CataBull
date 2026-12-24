@@ -16,6 +16,8 @@ import {
 } from '../lib/pending-contextual-scoring.mjs';
 
 import { journeyOf } from '../lib/journey.mjs';
+const appliedIcon = '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m5 12 4 4L19 6"/></svg>';
+
 let apps = [];
 let pending = [];
 let skipped = [];
@@ -1054,7 +1056,7 @@ function renderPending(pageItems = null) {
       <span class="pipeline-batchbar-count">${selected.size} selected</span>
       <button class="btn btn-sm btn-outline" id="batch-skip-btn">Skip</button>
       <button class="btn btn-sm btn-secondary" id="batch-tailor-btn">Tailor</button>
-      <button class="btn btn-sm btn-soft" id="batch-apply-btn">Mark Applied</button>
+      <button class="btn btn-sm btn-soft" id="batch-apply-btn">${appliedIcon} Mark Applied</button>
       <button class="btn btn-sm btn-outline btn-danger" id="batch-delete-btn" title="Permanently delete selected pending jobs">Delete</button>
       <button class="btn btn-ghost btn-sm" id="batch-clear-btn" style="margin-left:auto">Clear</button>
     </div>
@@ -1085,7 +1087,7 @@ function renderPending(pageItems = null) {
           <a href="${esc(p.url)}" target="_blank" class="btn btn-ghost btn-sm" title="Open posting">&#x2197;</a>
           <button class="btn btn-sm btn-outline pending-skip-btn" data-url="${esc(p.url)}" title="Skip this role" ${isTailoring ? 'disabled' : ''}>Skip</button>
           <button class="btn btn-sm btn-secondary pending-tailor-btn" data-url="${esc(p.url)}" data-company="${esc(p.company)}" data-role="${esc(p.role)}" title="Score this role and draft a tailored CV when it is a strong fit" ${isTailoring ? 'disabled' : ''}>${isTailoring ? `<span class="spinner"></span>${esc(tailorLabel)}` : 'Tailor'}</button>
-          <button class="btn btn-sm btn-soft pending-apply-btn" data-url="${esc(p.url)}" data-company="${esc(p.company)}" data-role="${esc(p.role)}" title="Mark as Applied" ${isTailoring ? 'disabled' : ''}>Applied</button>
+          <button class="btn btn-sm btn-soft pending-apply-btn" data-url="${esc(p.url)}" data-company="${esc(p.company)}" data-role="${esc(p.role)}" title="Mark as Applied" ${isTailoring ? 'disabled' : ''}>${appliedIcon} Applied</button>
           ${isTailoring ? '' : overflowMenu([
               { label: 'Edit role', onClick: () => openPendingEditModal(p) },
               { label: 'Deep Research', onClick: () => runModePrompt('deep', { company: p.company, role: p.role, url: p.url }) },
