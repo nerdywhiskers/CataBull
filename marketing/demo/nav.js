@@ -1,6 +1,4 @@
-// Mounts the real dashboard's nav into demo pages, with a DEMO badge.
-// Mirrors dashboard-web/public/index.html so the demo CSS (copied from
-// dashboard-web/public/css/) styles it identically.
+// Mounts the shared navigation on the static demo pages.
 
 (function () {
   const TABS = [
@@ -29,7 +27,6 @@
     for (const t of TABS) {
       if (path.endsWith('/' + t.href)) return t.id;
     }
-    if (path.endsWith('/demo/') || path.endsWith('/demo/index.html')) return 'discover';
     return 'discover';
   }
 
@@ -45,11 +42,11 @@
     }).join('');
 
     mount.innerHTML = `
-      <div class="demo-banner" role="alert">
+      <div class="demo-banner">
         <strong>DEMO MODE</strong>
-        <span>Fictional profile, fictional roles, all actions are no-ops. <a href="../">← Back to landing</a></span>
+        <span>Sample data and preview actions. <a href="../index.html">← Back to landing</a></span>
       </div>
-      <nav class="nav">
+      <nav class="nav" aria-label="Demo dashboard">
         <a class="nav-brand" href="index.html">
           <img src="../CataBull-logo.svg" alt="" width="28" height="28" class="nav-brand-logo" />
           <span class="nav-brand-text">Cata<span class="nav-brand-accent">Bull</span></span>
@@ -60,25 +57,33 @@
           <a class="nav-icon-btn${active === 'settings' ? ' active' : ''}" href="settings.html" title="Settings" aria-label="Settings"${active === 'settings' ? ' aria-current="page"' : ''}>
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><line x1="2.5" y1="5" x2="7" y2="5"/><line x1="11" y1="5" x2="15.5" y2="5"/><circle cx="9" cy="5" r="2"/><line x1="2.5" y1="13" x2="10" y2="13"/><line x1="14" y1="13" x2="15.5" y2="13"/><circle cx="12" cy="13" r="2"/></svg>
           </a>
-          <button class="nav-icon-btn theme-toggle" id="demo-theme-toggle" title="Toggle theme" type="button">
+          <button class="nav-icon-btn theme-toggle" id="demo-theme-toggle" title="Toggle theme" aria-label="Toggle theme" type="button">
             <svg id="demo-icon-dark" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M15 9.5a6 6 0 1 1-6.5-6.5 5 5 0 0 0 6.5 6.5z"/></svg>
             <svg id="demo-icon-light" width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" style="display:none"><circle cx="9" cy="9" r="3.5"/><line x1="9" y1="1.5" x2="9" y2="3"/><line x1="9" y1="15" x2="9" y2="16.5"/><line x1="1.5" y1="9" x2="3" y2="9"/><line x1="15" y1="9" x2="16.5" y2="9"/><line x1="3.5" y1="3.5" x2="4.6" y2="4.6"/><line x1="13.4" y1="13.4" x2="14.5" y2="14.5"/><line x1="3.5" y1="14.5" x2="4.6" y2="13.4"/><line x1="13.4" y1="4.6" x2="14.5" y2="3.5"/></svg>
           </button>
-          <button class="nav-icon-btn" type="button" data-noop title="Chat (no-op in demo)">
+          <button class="nav-icon-btn" id="demo-chat-toggle" type="button" title="Toggle demo chat" aria-label="Toggle demo chat" aria-controls="demo-terminal-drawer" aria-expanded="false">
             <svg width="18" height="18" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5h12a1.5 1.5 0 0 1 1.5 1.5v6a1.5 1.5 0 0 1-1.5 1.5H6L3 16.5z"/></svg>
-            <span class="status-dot"></span>
           </button>
-          <a class="nav-profile${active === 'profile' ? ' active' : ''}" href="profile.html" title="Profile">
+          <a class="nav-profile${active === 'profile' ? ' active' : ''}" href="profile.html" title="Profile" aria-label="Profile"${active === 'profile' ? ' aria-current="page"' : ''}>
             <span class="nav-profile-avatar">DU</span>
-            <span>Demo User</span>
+            <span id="user-name">Demo User</span>
           </a>
         </div>
       </nav>
     `;
 
-    // Theme toggle wired here so each page picks up the user's choice.
     const root = document.documentElement;
-    const stored = localStorage.getItem('catabull-demo-theme') || 'dark';
+    const setHeaderHeight = () => root.style.setProperty('--demo-header-height', mount.offsetHeight + 'px');
+    setHeaderHeight();
+    new ResizeObserver(setHeaderHeight).observe(mount);
+
+    // Theme toggle wired here so each page picks up the user's choice.
+    let stored = 'dark';
+    try {
+      if (localStorage.getItem('catabull-demo-theme') === 'light') stored = 'light';
+    } catch {
+      // Some browsers disable storage for local files.
+    }
     root.setAttribute('data-theme', stored);
     const dark = document.getElementById('demo-icon-dark');
     const light = document.getElementById('demo-icon-light');
@@ -87,7 +92,11 @@
       const cur = root.getAttribute('data-theme');
       const next = cur === 'dark' ? 'light' : 'dark';
       root.setAttribute('data-theme', next);
-      localStorage.setItem('catabull-demo-theme', next);
+      try {
+        localStorage.setItem('catabull-demo-theme', next);
+      } catch {
+        // The current page can still switch themes.
+      }
       dark.style.display = next === 'dark' ? 'block' : 'none';
       light.style.display = next === 'light' ? 'block' : 'none';
     });
