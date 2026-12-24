@@ -1,10 +1,4 @@
-/* Demo overlays only.
-   The dashboard look comes from dashboard-css/{theme,layout,components}.css —
-   identical copies of the real dashboard's stylesheets. This file adds:
-     1. The slim DEMO MODE banner above the nav
-     2. The DEMO chip inside the brand block
-     3. A no-op pulse animation for clicks that don't navigate
-*/
+/* Overrides for the static demo. Shared dashboard styles live in dashboard-css/. */
 
 /* The real dashboard hides .view by default and toggles .active. The
    demo pages have a single static view per page, so just always show. */
@@ -12,9 +6,6 @@
 
 /* ── DEMO BANNER (sticky, restrained) ─────────────────────────────── */
 .demo-banner {
-  position: sticky;
-  top: 0;
-  z-index: 50;
   background: var(--mantle);
   color: var(--subtext);
   padding: 8px 20px;
@@ -31,6 +22,7 @@
   color: var(--peach);
   border: 1px solid var(--peach);
   padding: 1px 7px;
+  flex-shrink: 0;
   border-radius: 3px;
 }
 .demo-banner a { color: var(--text); text-decoration: underline; }
@@ -64,3 +56,84 @@ a.nav-icon-btn:hover { text-decoration: none; }
   100% { transform: scale(1); }
 }
 .demo-pulse { animation: demoPulse 250ms ease-out; }
+
+/* Keep the demo banner, navigation and chat rail aligned as the header wraps. */
+#dash-nav-mount {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+}
+#dash-nav-mount .nav { position: relative; }
+.dashboard-shell {
+  min-height: calc(100dvh - var(--demo-header-height, 96px));
+}
+.terminal-drawer {
+  top: var(--demo-header-height, 96px);
+  height: calc(100dvh - var(--demo-header-height, 96px));
+}
+.terminal-drawer[hidden] { display: none; }
+.chat-pickers label, .chat-composer-input::placeholder { color: var(--subtext); }
+.chat-session-empty { color: var(--subtext); }
+.scan-card-left > .btn { flex: 0 0 100px; text-wrap: balance; }
+.scan-card-search { min-width: 140px; }
+.btn > svg { flex-shrink: 0; }
+.demo-chat-status {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface0);
+  color: var(--text);
+  font-size: 13px;
+}
+.demo-chat-status:empty { display: none; }
+
+@media (max-width: 1180px) {
+  .terminal-drawer { height: auto; background: var(--mantle); }
+}
+
+@media (max-width: 720px) {
+  .demo-banner { padding: 6px 12px; gap: 8px; }
+  #dash-nav-mount .nav {
+    display: grid;
+    grid-template: auto auto / minmax(0, 1fr) auto;
+    height: auto;
+    gap: 0 8px;
+    padding: 4px 12px 0;
+  }
+  .nav-right { justify-content: flex-end; gap: 4px; }
+  .nav-brand { gap: 6px; }
+  .demo-badge { display: none; }
+  .nav-tabs {
+    grid-row: 2;
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+  .nav-tab {
+    gap: 5px;
+    padding: 8px 6px 10px;
+    font-size: 13px;
+  }
+  .nav-tab.active::after { bottom: 2px; left: 6px; right: 6px; }
+  .scan-card-left, .scan-card-controls { flex-basis: 100%; }
+  .scan-card-left {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .scan-card-search {
+    grid-column: 1 / -1;
+    grid-row: 1;
+    min-width: 0;
+    max-width: none;
+  }
+  .scan-card-left > .btn { justify-self: start; }
+  .scan-card-last-group { grid-column: 1 / -1; }
+  .scan-card-select { width: 100%; }
+  .discover-selection-bar { flex-wrap: wrap; gap: 8px; }
+  .discover-selection-bar .btn:first-of-type { margin-left: 0; }
+  .discover-grid { grid-template-columns: minmax(0, 1fr); padding-inline: 0; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .demo-pulse { animation: none; }
+}
