@@ -204,15 +204,13 @@ body, button, input, select, textarea { font-family: var(--font-body); }
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
-.btn-primary, .btn-secondary, .filter-tab.active, .filter-chip.active,
-.discover-chip.active, .toggle input:checked + .toggle-track {
+.filter-tab.active, .filter-chip.active, .discover-chip.active,
+.toggle input:checked + .toggle-track {
   background: var(--primary);
   border-color: var(--primary);
   color: #fff;
   box-shadow: var(--shadow-primary);
 }
-.btn-primary:hover, .btn-secondary:hover { background: #203FC4; border-color: #203FC4; }
-.btn-soft { background: var(--primary-soft); border-color: var(--primary-soft); color: #102342; }
 :where(button, a, input, select, textarea, summary):focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;

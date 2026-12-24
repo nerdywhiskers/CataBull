@@ -217,7 +217,7 @@ h1, h2, h3, h4 { font-family: var(--font-display); letter-spacing: -0.01em; }
   box-shadow: var(--shadow-soft);
   font-weight: 700;
 }
-.btn-primary:hover { background: #6E2BE0; border-color: #6E2BE0; }
+.btn-primary:hover:where(:not(:disabled)) { background: #203FC4; border-color: #203FC4; }
 
 .btn-secondary {
   background: var(--indigo);
@@ -225,17 +225,16 @@ h1, h2, h3, h4 { font-family: var(--font-display); letter-spacing: -0.01em; }
   border-color: var(--indigo);
   font-weight: 600;
 }
-.btn-secondary:hover { background: #4244B5; border-color: #4244B5; }
+.btn-secondary:hover:where(:not(:disabled)) { background: #4244B5; border-color: #4244B5; }
 
-/* Lavender pill — the "Applied" call-to-action style in the Figma */
 .btn-soft {
-  background: var(--primary-soft);
-  color: var(--primary-deep);
-  border-color: var(--primary-soft);
-  font-weight: 700;
-  box-shadow: var(--shadow-soft);
+  background: var(--surface0);
+  color: var(--text);
+  border-color: var(--border-strong);
+  font-weight: 600;
 }
-.btn-soft:hover { background: #C2A6FF; border-color: #C2A6FF; }
+.btn-soft:hover:where(:not(:disabled)) { background: var(--surface1); border-color: var(--border-strong); }
+.btn-soft svg { flex-shrink: 0; }
 
 .btn-ghost {
   background: transparent;
@@ -1255,7 +1254,7 @@ input[type="range"]:focus { outline: none; }
   -webkit-backdrop-filter: none;
 }
 .insight-card { border-left-width: 4px; }
-.btn-primary, .btn-secondary, .pipeline-filter-badge {
+.pipeline-filter-badge {
   background-color: var(--primary);
   border-color: var(--primary);
   color: #fff;
