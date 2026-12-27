@@ -156,6 +156,16 @@ export default async function (app) {
   });
 }
 
+function tailnetModeFromEnv(text, runtimeEnv) {
+  return normalizeTailscaleMode(readEnvValue(text, TAILSCALE_MODE_KEY) || runtimeEnv[TAILSCALE_MODE_KEY]);
+}
+
+/** The saved Tailscale mode alone, without readSettings' CLI lookup. */
+export function readTailnetMode(root, runtimeEnv = process.env) {
+  const envPath = settingsEnvPath(root);
+  return tailnetModeFromEnv(existsSync(envPath) ? readFileSync(envPath, 'utf-8') : '', runtimeEnv);
+}
+
 export function readSettings(root, runtimeEnv = process.env) {
   const envPath = settingsEnvPath(root);
   const text = existsSync(envPath) ? readFileSync(envPath, 'utf-8') : '';
@@ -182,7 +192,7 @@ export function readSettingsFromEnv(text, runtimeEnv = {}, { detectTailnet = fal
   const providerValue = readEnvValue(text, PROVIDER_KEY) || runtimeEnv[PROVIDER_KEY] || '';
   const orderValue = readEnvValue(text, WEBSEARCH_ORDER_KEY) || runtimeEnv[WEBSEARCH_ORDER_KEY] || '';
   const minRelevanceValue = readEnvValue(text, MIN_RELEVANCE_KEY) ?? runtimeEnv[MIN_RELEVANCE_KEY];
-  const tailscaleMode = normalizeTailscaleMode(readEnvValue(text, TAILSCALE_MODE_KEY) || runtimeEnv[TAILSCALE_MODE_KEY]);
+  const tailscaleMode = tailnetModeFromEnv(text, runtimeEnv);
   const autoUpdate = parseEnvBoolean(readEnvValue(text, AUTO_UPDATE_KEY) ?? runtimeEnv[AUTO_UPDATE_KEY]);
   const globalInstallPreference = normalizeGlobalWorkspacePreference(
     readEnvValue(globalEnvText || text, GLOBAL_WORKSPACE_PREFERENCE_KEY) ?? runtimeEnv[GLOBAL_WORKSPACE_PREFERENCE_KEY]
