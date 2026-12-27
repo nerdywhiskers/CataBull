@@ -16,7 +16,9 @@
  *      scripts, restricted connect-src).
  *   6. Sends X-Content-Type-Options: nosniff.
  *   7. Rejects WebSocket upgrades from a foreign Origin with 403.
- *   8. Ships the vendored DOMPurify file (otherwise renderMarkdown
+ *   8. Rejects untrusted Host headers with 403 and no cookie, so DNS
+ *      rebinding can't bootstrap a session.
+ *   9. Ships the vendored DOMPurify file (otherwise renderMarkdown
  *      silently downgrades to the escape-only fallback).
  *
  * Each assertion that fails prints what it saw so a regression is
@@ -33,7 +35,8 @@
 import { spawn } from 'child_process';
 import { request as httpRequest } from 'http';
 
-const PORT = 3500 + Math.floor(Math.random() * 200); // 3500–3699
+// 20000–29999: clear of the ports fetch refuses to use (3659, for one).
+const PORT = 20_000 + Math.floor(Math.random() * 10_000);
 const BOOT_DEADLINE_MS = 30_000;
 const ORIGIN = `http://localhost:${PORT}`;
 
@@ -205,7 +208,46 @@ function probeWsUpgrade({ port, origin, bearer }) {
   }
 }
 
-// ── 7. DOMPurify vendor file is served ───────────────────────────────
+// ── 7. untrusted Host → 403, no cookie ───────────────────────────────
+// `fetch` won't let us override Host, so use the raw http module. No
+// keep-alive agent: the server closes the socket after refusing an
+// upgrade, and the next probe must not reuse it.
+function probeHost(path, headers) {
+  return new Promise((resolve, reject) => {
+    const req = httpRequest({ hostname: '127.0.0.1', port: PORT, path, headers, agent: false }, (res) => {
+      res.resume();
+      resolve({ status: res.statusCode, cookie: res.headers['set-cookie'] });
+    });
+    req.on('error', reject);
+    req.end();
+  });
+}
+
+for (const [label, path, headers, status, wantsCookie] of [
+  ['GET / with foreign Host', '/', { Host: `evil.example:${PORT}` }, 403, false],
+  ['GET / with foreign Host + forged X-Forwarded-Host', '/', { Host: `evil.example:${PORT}`, 'X-Forwarded-Host': `localhost:${PORT}` }, 403, false],
+  ['API with foreign Host + valid token', '/api/v1/applications', { Host: `evil.example:${PORT}`, Authorization: `Bearer ${token}` }, 403, false],
+  ['WS upgrade with matching foreign Host/Origin + valid token', '/api/v1/terminal/ws?agent=claude', {
+    Host: `evil.example:${PORT}`,
+    Origin: `http://evil.example:${PORT}`,
+    Authorization: `Bearer ${token}`,
+    Upgrade: 'websocket',
+    Connection: 'Upgrade',
+    'Sec-WebSocket-Version': '13',
+    'Sec-WebSocket-Key': 'dGhlIHNhbXBsZSBub25jZQ==',
+  }, 403, false],
+  ['GET / with Host 127.0.0.1', '/', { Host: `127.0.0.1:${PORT}` }, 200, true],
+]) {
+  try {
+    const res = await probeHost(path, headers);
+    if (res.status === status && Boolean(res.cookie) === wantsCookie) ok(`${label} → ${status}`);
+    else bad(`${label}: expected ${status}, cookie=${wantsCookie}; got ${res.status}, cookie=${Boolean(res.cookie)}`);
+  } catch (err) {
+    bad(`${label}: probe failed: ${err.message}`);
+  }
+}
+
+// ── 8. DOMPurify vendor file is served ───────────────────────────────
 {
   const res = await fetch(`${ORIGIN}/vendor/purify.min.js`);
   const body = res.ok ? await res.text() : '';
