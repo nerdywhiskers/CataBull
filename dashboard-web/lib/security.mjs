@@ -6,7 +6,7 @@
  * happens to have open. Without a check, that page can hit /api/v1/* or
  * /api/v1/terminal/ws and drive a real CLI agent.
  *
- * This module installs three things:
+ * This module installs four things:
  *
  *   1. A per-server-run session token. Random 32-byte hex, generated at
  *      module load. Logged once on boot.
@@ -18,6 +18,10 @@
  *      cookie or `Authorization: Bearer <token>` header. The Bearer
  *      header is for curl / scripts; the cookie is for the browser.
  *
+ *   4. A Host allowlist (lib/trusted-hosts.mjs) that runs before all of
+ *      the above. Without it, DNS rebinding makes a hostile page
+ *      same-origin with the dashboard and hands it the cookie.
+ *
  * WebSocket upgrades go through the same check + an Origin allowlist.
  *
  * Companion to the Markdown sanitizer in components/markdown.mjs and the
@@ -25,6 +29,7 @@
  */
 
 import { randomBytes } from 'crypto';
+import { createHostCheck } from './trusted-hosts.mjs';
 
 // 32 bytes → 64 hex chars. Plenty of entropy for a localhost session.
 export const SESSION_TOKEN = randomBytes(32).toString('hex');
@@ -50,38 +55,22 @@ function expectedOrigins(port) {
   ]);
 }
 
-function firstHeaderValue(value) {
-  return String(Array.isArray(value) ? value[0] : value || '').split(',')[0].trim();
-}
-
-function requestHosts(req) {
-  const hosts = new Set();
-  const forwardedHost = firstHeaderValue(req.headers['x-forwarded-host']);
-  const host = firstHeaderValue(req.headers.host);
-  if (forwardedHost) hosts.add(forwardedHost);
-  if (host) hosts.add(host);
-  return hosts;
-}
-
+// Host has already passed the allowlist by the time these run.
+// X-Forwarded-Host is ignored on purpose: any client can set it, and
+// Tailscale Serve keeps the original Host.
 function requestOrigins(req) {
-  const origins = new Set();
-  for (const host of requestHosts(req)) {
-    origins.add(`http://${host}`);
-    origins.add(`https://${host}`);
-  }
-  return origins;
+  const { host } = req.headers;
+  return new Set([`http://${host}`, `https://${host}`]);
 }
 
 function requestWsOrigins(req, port) {
-  const origins = new Set([
+  const { host } = req.headers;
+  return new Set([
     `ws://localhost:${port}`,
     `ws://127.0.0.1:${port}`,
+    `ws://${host}`,
+    `wss://${host}`,
   ]);
-  for (const host of requestHosts(req)) {
-    origins.add(`ws://${host}`);
-    origins.add(`wss://${host}`);
-  }
-  return origins;
 }
 
 function parseCookie(header) {
@@ -121,10 +110,19 @@ function tokensMatch(a, b) {
  * Register the security layer with a Fastify app.
  *
  * @param {import('fastify').FastifyInstance} app
- * @param {{ port: number }} opts
+ * @param {{ port: number, isTrustedHost?: (host: string) => boolean }} opts
  */
-export function registerSecurity(app, { port }) {
+export function registerSecurity(app, { port, isTrustedHost = createHostCheck() }) {
   const ORIGINS = expectedOrigins(port);
+
+  // 0. Reject unknown Host headers before any handler runs. This has to be
+  //    preValidation, not onRequest: @fastify/websocket tags upgrades in
+  //    its own onRequest hook, and a rejection before that leaves the
+  //    socket open and hangs the next request on it.
+  app.addHook('preValidation', async (req, reply) => {
+    if (isTrustedHost(req.headers.host)) return;
+    return reply.code(403).send({ error: 'Forbidden host' });
+  });
 
   // 1. Set the session cookie on every HTML response. We only target
   //    HTML so static .js / .css / image responses don't burn cycles

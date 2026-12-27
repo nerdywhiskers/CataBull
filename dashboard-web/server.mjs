@@ -9,10 +9,11 @@ import { DEFAULT_RUN_TIMEOUT_MS, MAX_RUN_TIMEOUT_MS } from './routes/terminal.mj
 import { defaultWorkspace } from '../lib/workspace.mjs';
 import { ensureWorkspace, syncSystemLayer } from '../lib/workspace-resolver.mjs';
 import { registerSecurity, logSessionToken } from './lib/security.mjs';
+import { createHostCheck } from './lib/trusted-hosts.mjs';
 import { readLaunchContext } from './lib/restart-control.mjs';
 import { loadEnvFile } from '../lib/load-env.mjs';
-import { startTailscaleServe } from '../lib/tailscale.mjs';
-import { readSettings } from './routes/settings.mjs';
+import { detectTailscale, startTailscaleServe } from '../lib/tailscale.mjs';
+import { readSettings, readTailnetMode } from './routes/settings.mjs';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 // Workspace resolution order:
@@ -52,10 +53,18 @@ const app = Fastify({ logger: false, requestTimeout: 300000 });
 const PORT = process.env.PORT || 3737;
 
 // Local-only auth + CSP. Must register BEFORE routes so the preHandler
-// hook runs before route handlers. Registers the cookie bootstrap, the
+// hook runs before route handlers. Registers the Host allowlist
+// (loopback, plus this device's Tailscale names when tailnet access is
+// on), the cookie bootstrap, the
 // /api/v1/* auth gate, the WebSocket Origin + token check, and a
 // restrictive CSP on HTML responses.
-registerSecurity(app, { port: PORT });
+registerSecurity(app, {
+  port: PORT,
+  isTrustedHost: createHostCheck({
+    tailnetMode: () => readTailnetMode(CATA_BULL_ROOT),
+    detectTailnet: () => detectTailscale(),
+  }),
+});
 
 // Plugins
 app.register(fastifyWebsocket);
